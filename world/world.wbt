@@ -1,0 +1,416 @@
+#VRML_SIM R2025a utf8
+
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/backgrounds/protos/TexturedBackground.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/backgrounds/protos/TexturedBackgroundLight.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/floors/protos/RectangleArena.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/apartment_structure/protos/Wall.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/tables/protos/Table.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/robots/kuka/youbot/protos/Youbot.proto"
+
+WorldInfo {
+  info [
+    "Draft world for KUKA youBot: pickup boxes with QR/ArUco markers inside a room, navigate obstacles, and deliver outside."
+  ]
+  title "YouBot QR/ArUco Delivery World"
+  basicTimeStep 16
+  contactProperties [
+    ContactProperties {
+      coulombFriction [
+        2
+      ]
+    }
+  ]
+}
+Viewpoint {
+  orientation -0.24 0.35 0.90 1.25
+  position -0.8 -7.5 6.8
+}
+TexturedBackground {
+}
+TexturedBackgroundLight {
+}
+
+# --- ОСНОВНАЯ АРЕНА (10 x 8 м) ---
+RectangleArena {
+  floorSize 10 8
+  floorTileSize 1 1
+  wallHeight 0.8
+}
+
+# --- СТЕНЫ НАЧАЛЬНОЙ КОМНАТЫ (X = -1.0, дверной проём по центру Y от -0.8 до 0.8) ---
+DEF ROOM_WALL_LEFT Wall {
+  translation -1 2.4 0
+  rotation 0 0 1 1.5708
+  name "room_wall_left"
+  size 3.2 0.15 0.8
+}
+DEF ROOM_WALL_RIGHT Wall {
+  translation -1 -2.4 0
+  rotation 0 0 1 1.5708
+  name "room_wall_right"
+  size 3.2 0.15 0.8
+}
+
+# Визуальная метка точки старта на полу в комнате
+Solid {
+  translation -4 0 0.001
+  name "start_pad_marker"
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.1 0.6 0.2
+        roughness 0.8
+        metalness 0
+      }
+      geometry Plane {
+        size 0.7 0.7
+      }
+    }
+  ]
+}
+
+# --- СТОЛ С КОРОБКАМИ В НАЧАЛЬНОЙ КОМНАТЕ ---
+DEF PICKUP_TABLE Table {
+  translation -2.5 1.5 0
+  name "pickup_table"
+  size 0.5 0.8 0.25
+  feetPadding 0.02
+  frameThickness 0.04
+}
+
+# --- 3 КОРОБКИ С QR / ARUCO МАРКЕРАМИ НА СТОЛЕ ---
+# Координаты доставки продублированы в description и на текстуре маркера
+DEF BOX_QR_1 Solid {
+  translation -2.5 1.3 0.28
+  name "BOX_QR_1"
+  description "target: 3.5, 2.0, 0.28"
+  children [
+    # Основной корпус коробки (6x6x6 см)
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.85 0.68 0.45
+        roughness 0.7
+        metalness 0
+      }
+      geometry DEF BOX_GEOM Box {
+        size 0.06 0.06 0.06
+      }
+    }
+    # Боковая грань с QR/ArUco (обращена к роботу по -Y)
+    Pose {
+      translation 0 -0.0305 0
+      rotation 1 0 0 1.5708
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColorMap ImageTexture {
+              url [
+                "textures/qr_box_1.png"
+              ]
+            }
+            roughness 1
+            metalness 0
+          }
+          geometry Plane {
+            size 0.05 0.05
+          }
+        }
+      ]
+    }
+    # Верхняя грань с QR/ArUco (если камера смотрит сверху)
+    Pose {
+      translation 0 0 0.0305
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColorMap ImageTexture {
+              url [
+                "textures/qr_box_1.png"
+              ]
+            }
+            roughness 1
+            metalness 0
+          }
+          geometry Plane {
+            size 0.05 0.05
+          }
+        }
+      ]
+    }
+  ]
+  boundingObject USE BOX_GEOM
+  physics Physics {
+    density -1
+    mass 0.08
+  }
+}
+
+DEF BOX_QR_2 Solid {
+  translation -2.5 1.5 0.28
+  name "BOX_QR_2"
+  description "target: 3.5, 0.0, 0.28"
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.85 0.68 0.45
+        roughness 0.7
+        metalness 0
+      }
+      geometry USE BOX_GEOM
+    }
+    Pose {
+      translation 0 -0.0305 0
+      rotation 1 0 0 1.5708
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColorMap ImageTexture {
+              url [
+                "textures/qr_box_2.png"
+              ]
+            }
+            roughness 1
+            metalness 0
+          }
+          geometry Plane {
+            size 0.05 0.05
+          }
+        }
+      ]
+    }
+    Pose {
+      translation 0 0 0.0305
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColorMap ImageTexture {
+              url [
+                "textures/qr_box_2.png"
+              ]
+            }
+            roughness 1
+            metalness 0
+          }
+          geometry Plane {
+            size 0.05 0.05
+          }
+        }
+      ]
+    }
+  ]
+  boundingObject USE BOX_GEOM
+  physics Physics {
+    density -1
+    mass 0.08
+  }
+}
+
+DEF BOX_QR_3 Solid {
+  translation -2.5 1.7 0.28
+  name "BOX_QR_3"
+  description "target: 3.5, -2.0, 0.28"
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.85 0.68 0.45
+        roughness 0.7
+        metalness 0
+      }
+      geometry USE BOX_GEOM
+    }
+    Pose {
+      translation 0 -0.0305 0
+      rotation 1 0 0 1.5708
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColorMap ImageTexture {
+              url [
+                "textures/qr_box_3.png"
+              ]
+            }
+            roughness 1
+            metalness 0
+          }
+          geometry Plane {
+            size 0.05 0.05
+          }
+        }
+      ]
+    }
+    Pose {
+      translation 0 0 0.0305
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColorMap ImageTexture {
+              url [
+                "textures/qr_box_3.png"
+              ]
+            }
+            roughness 1
+            metalness 0
+          }
+          geometry Plane {
+            size 0.05 0.05
+          }
+        }
+      ]
+    }
+  ]
+  boundingObject USE BOX_GEOM
+  physics Physics {
+    density -1
+    mass 0.08
+  }
+}
+
+# --- ПРЕПЯТСТВИЯ МЕЖДУ КОМНАТОЙ И ЗОНОЙ ДОСТАВКИ ---
+# 1. Центральная перегородка напротив выхода из комнаты
+DEF OBSTACLE_1 Solid {
+  translation 0.4 0 0.3
+  name "obstacle_center_wall"
+  children [
+    Shape {
+      appearance DEF OBSTACLE_APP PBRAppearance {
+        baseColor 0.8 0.35 0.15
+        roughness 0.6
+        metalness 0.1
+      }
+      geometry DEF OBS_1_BOX Box {
+        size 0.3 1.2 0.6
+      }
+    }
+  ]
+  boundingObject USE OBS_1_BOX
+}
+
+# 2. Цилиндрическая колонна слева по курсу
+DEF OBSTACLE_2 Solid {
+  translation 1.3 1.2 0.3
+  name "obstacle_pillar_left"
+  children [
+    Shape {
+      appearance USE OBSTACLE_APP
+      geometry DEF OBS_CYL Cylinder {
+        height 0.6
+        radius 0.25
+      }
+    }
+  ]
+  boundingObject USE OBS_CYL
+}
+
+# 3. Цилиндрическая колонна справа по курсу
+DEF OBSTACLE_3 Solid {
+  translation 1.3 -1.2 0.3
+  name "obstacle_pillar_right"
+  children [
+    Shape {
+      appearance USE OBSTACLE_APP
+      geometry USE OBS_CYL
+    }
+  ]
+  boundingObject USE OBS_CYL
+}
+
+# 4. Ящик-препятствие в верхнем коридоре
+DEF OBSTACLE_4 Solid {
+  translation 0.2 2.2 0.25
+  name "obstacle_crate_top"
+  children [
+    Shape {
+      appearance USE OBSTACLE_APP
+      geometry DEF OBS_CRATE Box {
+        size 0.5 0.5 0.5
+      }
+    }
+  ]
+  boundingObject USE OBS_CRATE
+}
+
+# 5. Ящик-препятствие в нижнем коридоре
+DEF OBSTACLE_5 Solid {
+  translation 0.2 -2.2 0.25
+  name "obstacle_crate_bottom"
+  children [
+    Shape {
+      appearance USE OBSTACLE_APP
+      geometry USE OBS_CRATE
+    }
+  ]
+  boundingObject USE OBS_CRATE
+}
+
+# 6. Смещённый блок перед столами доставки
+DEF OBSTACLE_6 Solid {
+  translation 2.2 0.3 0.25
+  name "obstacle_crate_mid"
+  children [
+    Shape {
+      appearance USE OBSTACLE_APP
+      geometry USE OBS_CRATE
+    }
+  ]
+  boundingObject USE OBS_CRATE
+}
+
+# --- СТОЛЫ ДОСТАВКИ ВНЕ КОМНАТЫ ---
+DEF DELIVERY_TABLE_1 Table {
+  translation 3.5 2 0
+  name "delivery_table_1"
+  size 0.6 0.6 0.25
+  feetPadding 0.02
+  frameThickness 0.04
+}
+DEF DELIVERY_TABLE_2 Table {
+  translation 3.5 0 0
+  name "delivery_table_2"
+  size 0.6 0.6 0.25
+  feetPadding 0.02
+  frameThickness 0.04
+}
+DEF DELIVERY_TABLE_3 Table {
+  translation 3.5 -2 0
+  name "delivery_table_3"
+  size 0.6 0.6 0.25
+  feetPadding 0.02
+  frameThickness 0.04
+}
+
+# --- РОБОТ KUKA YOUBOT С КАМЕРОЙ, ЛИДАРОМ И НАВИГАЦИЕЙ ---
+DEF YOUBOT Youbot {
+  translation -4 0 0.102
+  rotation 0 0 1 0
+  name "youbot"
+  controller "youbot_mission"
+  supervisor TRUE
+  bodySlot [
+    # Камера для чтения QR-кодов / ArUco маркеров
+    Camera {
+      translation 0.22 0 0.12
+      rotation 0 1 0 0.15
+      name "qr_camera"
+      fieldOfView 1.0
+      width 640
+      height 480
+    }
+    # Лидар для обхода препятствий и ориентации в пространстве
+    Lidar {
+      translation 0.2 0 0.08
+      name "lidar"
+      horizontalResolution 360
+      fieldOfView 6.28318
+      numberOfLayers 1
+      minRange 0.1
+      maxRange 8.0
+    }
+    # Датчики позиционирования (для отладки навигации в точку доставки)
+    GPS {
+      name "gps"
+    }
+    Compass {
+      name "compass"
+    }
+  ]
+}
