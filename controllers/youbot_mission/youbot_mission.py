@@ -8,6 +8,12 @@ import sys
 
 from controller import Supervisor
 
+
+from wheel_test import run_wheel_test
+TEST_WHEELS = False    # True - только тест базы, False - обычная миссия
+
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, ROOT)
@@ -244,7 +250,10 @@ def run_mission():
 
 if __name__ == '__main__':
     try:
-        run_mission()
+        if TEST_WHEELS:
+            run_wheel_test(R, nav, DT, LOGDIR)
+        else:
+            run_mission()
     except SupervisorViolation as e:
         log('ERROR', 'violation', str(e))
     finally:

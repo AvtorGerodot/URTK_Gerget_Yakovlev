@@ -42,18 +42,32 @@ class YoubotNavigator:
         yaw = math.atan2(c[0], c[1])
         return pos[0], pos[1], yaw
 
+    # def set_wheels(self, vx, vy, omega):
+    #     """Кинематика колёс Mecanum для KUKA youBot (vx вперёд, vy влево, omega против ЧС)."""
+    #     lx, ly, rw = 0.228, 0.158, 0.05
+    #     k = (lx + ly) * omega
+    #     speeds = (
+    #         (vx - vy - k) / rw,
+    #         (vx + vy + k) / rw,
+    #         (vx + vy - k) / rw,
+    #         (vx - vy + k) / rw,
+    #     )
+    #     for wheel, sp in zip(self.wheels, speeds):
+    #         wheel.setVelocity(max(-14.0, min(14.0, sp)))
+
     def set_wheels(self, vx, vy, omega):
-        """Кинематика колёс Mecanum для KUKA youBot (vx вперёд, vy влево, omega против ЧС)."""
         lx, ly, rw = 0.228, 0.158, 0.05
         k = (lx + ly) * omega
         speeds = (
-            (vx - vy - k) / rw,
             (vx + vy + k) / rw,
-            (vx + vy - k) / rw,
+            (vx - vy - k) / rw,
             (vx - vy + k) / rw,
+            (vx + vy - k) / rw,
         )
-        for wheel, sp in zip(self.wheels, speeds):
-            wheel.setVelocity(max(-14.0, min(14.0, sp)))
+        max_abs = max(14.0, *(abs(s) for s in speeds))
+        scale = 14.0 / max_abs
+        for wheel, speed in zip(self.wheels, speeds):
+            wheel.setVelocity(speed * scale)
 
     def stop(self):
         self.set_wheels(0.0, 0.0, 0.0)
