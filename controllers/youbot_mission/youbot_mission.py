@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """Главный контроллер миссии KUKA youBot: доставка 3 коробок по QR-кодам через препятствия."""
 import csv
-import json
 import math
 import os
 import sys
@@ -20,7 +19,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 
 from supervisor_runtime import Supervisor as DesSupervisor, SupervisorViolation  # noqa: E402
-from navigation_lidar import YoubotNavigator, wrap_angle, V_MAX  # noqa: E402
+from navigation_lidar import YoubotNavigator, wrap_angle  # noqa: E402
 from qr_perception import read_box_target  # noqa: E402
 
 LOGDIR = os.path.join(os.path.dirname( os.path.dirname(HERE)), 'logs')
@@ -29,8 +28,11 @@ os.makedirs(LOGDIR, exist_ok=True)
 # Ключевые координаты мира (соответствуют вашему файлу world.wbt)
 HOME_POSE = (-4.0, 0.0, 0.0)
 BOX_DEFS = ['BOX_QR_1', 'BOX_QR_2', 'BOX_QR_3']
-PICKUP_APPROACH_DIST = 0.52   # дистанция остановки робота перед коробкой (по оси Y)
-DELIVERY_APPROACH_DIST = 0.55 # дистанция остановки робота перед внешним столом (по оси X)
+PICKUP_APPROACH_DIST = 0.52
+TABLE_CLEARANCE = 0.42  # от края столешницы до центра базы, м
+DELIVERY_TABLE_HALF_WIDTH = 0.30
+ARRIVAL_POSITION_TOL = 0.065
+ARRIVAL_YAW_TOL = 0.08
 ARM_TOL = 0.04
 
 ARM_POSES = {
@@ -42,7 +44,12 @@ ARM_POSES = {
 R = Supervisor()
 DT = int(R.getBasicTimeStep())
 
-nav = YoubotNavigator(R, DT)
+if TEST_WHEELS:
+    nav = YoubotNavigator(R, DT)
+else:
+    from navigation_nav2 import Nav2Navigator
+
+    nav = Nav2Navigator(R, DT)
 arm_m = [R.getDevice(f'arm{i}') for i in range(1, 6)]
 arm_s = [R.getDevice(f'arm{i}sensor') for i in range(1, 6)]
 fing_m = [R.getDevice('finger::left'), R.getDevice('finger::right')]
@@ -85,8 +92,7 @@ def command(e, action, info=''):
 
 def step_sim(steps=1):
     for _ in range(steps):
-        if R.step(DT) == -1:
-            raise SystemExit
+        nav.step()
 
 
 def set_arm(pose_name):
@@ -117,65 +123,35 @@ def move_arm_supervised(pose_name, cmd_event, info=''):
 
 
 def navigate_supervised(goal_pose, go_event, carrying_box=None):
-    """Едет в целевую позу (x, y, yaw) с проходом дверей комнаты и обходом препятствий."""
+    """Передаёт позу назначения Nav2 после разрешения супервизора."""
+    nav.wait_until_ready(step_sim)
     if not command(go_event, lambda: None, f'goal=({goal_pose[0]:.2f}, {goal_pose[1]:.2f})'):
         raise RuntimeError(f'Супервизор запретил команду движения {go_event}')
 
-    waypoints = nav.build_route(goal_pose)
-    replan_cooldown = 0.0
-
-    while waypoints:
-        gx, gy, gyaw = waypoints[0]
-        is_final = (len(waypoints) == 1)
-        x, y, yaw = nav.get_pose()
-        dx, dy = gx - x, gy - y
-        dist = math.hypot(dx, dy)
-        eyaw = wrap_angle(gyaw - yaw)
-
-        # Если вейпоинт промежуточный — переключаемся без полной остановки
-        if not is_final and dist < 0.14:
-            waypoints.pop(0)
-            continue
-
-        # Если достигли финальной точки назначения
-        if is_final and dist < 0.04 and abs(eyaw) < 0.05:
-            nav.stop()
-            step_sim(10)
-            event('b_arrive', f'at ({x:.2f}, {y:.2f})')
-            return
-
-        # Проверка препятствий по лидару (вне непосредственной близости к столу)
-        blocked, min_d, detour_side = nav.check_front_obstacle()
-        moving_forward = (dx * math.cos(yaw) + dy * math.sin(yaw)) > 0.2 * dist
-        if blocked and moving_forward and dist > 0.55 and R.getTime() > replan_cooldown:
-            nav.stop()
-            event('b_block', f'lidar={min_d:.2f}m')
-            step_sim(10)
-            detour_wps = nav.compute_detour_waypoints(waypoints[0], detour_side)
-            if command('b_replan', lambda: None, f'side={detour_side:+d}, wp={detour_wps[0][:2]}'):
-                waypoints = detour_wps + waypoints
-                replan_cooldown = R.getTime() + 2.5
-                continue
-
-        # Пропорциональный регулятор скорости в системе координат робота
-        vx_w = 1.4 * dx
-        vy_w = 1.4 * dy
-        sp = math.hypot(vx_w, vy_w)
-        if sp > V_MAX:
-            vx_w, vy_w = vx_w * V_MAX / sp, vy_w * V_MAX / sp
-
-        vx_r = vx_w * math.cos(yaw) + vy_w * math.sin(yaw)
-        vy_r = -vx_w * math.sin(yaw) + vy_w * math.cos(yaw)
-        omega = max(-0.8, min(0.8, 2.0 * eyaw))
-
-        nav.set_wheels(vx_r, vy_r, omega)
-
-        # Если робот везёт коробку — удерживаем её на грузовой площадке робота
+    def step_with_cargo():
         if carrying_box is not None:
+            x, y, _ = nav.get_pose()
             carrying_box.getField('translation').setSFVec3f([x, y, 0.24])
             carrying_box.resetPhysics()
-
         step_sim()
+
+    if not nav.navigate(goal_pose, step_with_cargo):
+        event('b_block', 'Nav2 прервал планирование или движение')
+        if not command('b_replan', lambda: None, 'Повторная цель Nav2'):
+            raise RuntimeError('Супервизор запретил перепланирование')
+        if not nav.navigate(goal_pose, step_with_cargo):
+            event('b_block', 'Повторная попытка Nav2 завершилась отказом')
+            raise RuntimeError(f'Nav2 не достиг цели {goal_pose}')
+
+    for _ in range(10):
+        step_with_cargo()
+    x, y, yaw = nav.get_pose()
+    gx, gy, gyaw = goal_pose
+    position_error = math.hypot(x - gx, y - gy)
+    yaw_error = abs(wrap_angle(yaw - gyaw))
+    if position_error > ARRIVAL_POSITION_TOL or yaw_error > ARRIVAL_YAW_TOL:
+        raise RuntimeError(f'Поза после остановки {(x, y, yaw)} вне допуска цели {goal_pose}')
+    event('b_arrive', f'at ({x:.2f}, {y:.2f})')
 
 
 def run_mission():
@@ -184,6 +160,10 @@ def run_mission():
     while not arm_settled('stow_empty'):
         step_sim()
 
+    pickup_table = R.getFromDef('PICKUP_TABLE')
+    _, table_length, _ = pickup_table.getField('size').getSFVec3f()
+    table_edge_y = pickup_table.getPosition()[1] - table_length / 2
+
     for idx, box_def in enumerate(BOX_DEFS, start=1):
         print(f'\n--- ЦИКЛ ДОСТАВКИ КОРОБКИ #{idx} ({box_def}) ---')
         box_node = R.getFromDef(box_def)
@@ -191,8 +171,9 @@ def run_mission():
             raise RuntimeError(f'Узел {box_def} не найден в мире Webots!')
 
         box_pos = box_node.getPosition()
-        # Поза перед столом в комнате: смотрим вдоль +Y (yaw = +pi/2) прямо на коробку
-        pickup_pose = (box_pos[0], box_pos[1] - PICKUP_APPROACH_DIST, math.pi / 2.0)
+        # Все парковки вдоль передней кромки стола, с учётом габарита базы.
+        pickup_y = min(box_pos[1] - PICKUP_APPROACH_DIST, table_edge_y - TABLE_CLEARANCE)
+        pickup_pose = (box_pos[0], pickup_y, math.pi / 2.0)
 
         # 1. Подъехать к столу с коробками внутри комнаты
         navigate_supervised(pickup_pose, 'b_go_table')
@@ -217,7 +198,7 @@ def run_mission():
 
         # 4. Выехать из комнаты, обойти препятствия и подъехать к целевому столу доставки
         tx, ty, tz = target_xyz
-        delivery_pose = (tx - DELIVERY_APPROACH_DIST, ty, 0.0)
+        delivery_pose = nav.delivery_pose(tx - DELIVERY_TABLE_HALF_WIDTH - TABLE_CLEARANCE, ty)
         navigate_supervised(delivery_pose, 'b_go_deliver', carrying_box=box_node)
 
         # 5. Выгрузить коробку на стол доставки и сложить манипулятор
@@ -245,7 +226,7 @@ def run_mission():
         writer = csv.writer(fh)
         writer.writerow(['t', 'kind', 'name', 'model_state', 'info'])
         writer.writerows(log_rows)
-    print('\nВсе 3 коробки успешно доставлены! Лог сохранён в webots/logs/mission_qr_log.csv')
+    print('\nВсе 3 коробки успешно доставлены! Лог сохранён в logs/mission_qr_log.csv')
 
 
 if __name__ == '__main__':
@@ -258,3 +239,6 @@ if __name__ == '__main__':
         log('ERROR', 'violation', str(e))
     finally:
         nav.stop()
+        R.step(0)
+        if not TEST_WHEELS:
+            nav.close()

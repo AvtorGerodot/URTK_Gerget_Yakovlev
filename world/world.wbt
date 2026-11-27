@@ -48,7 +48,7 @@ TexturedBackgroundLight {
 }
 
 # --- ОСНОВНАЯ АРЕНА (10 x 8 м) ---
-RectangleArena {
+DEF NAV_ARENA RectangleArena {
   floorSize 10 8
   floorTileSize 1 1
   wallHeight 0.8
