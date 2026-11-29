@@ -1,13 +1,10 @@
-# -*- coding: utf-8 -*-
-"""Модуль технического зрения: обнаружение коробки и декодирование QR-кода с координатами."""
+"""Декодирование координат доставки по кадру камеры Webots."""
+import math
+
+import cv2
 import numpy as np
 
-try:
-    import cv2
-    _QR_DETECTOR = cv2.QRCodeDetector()
-except ImportError:
-    cv2 = None
-    _QR_DETECTOR = None
+_QR_DETECTOR = cv2.QRCodeDetector()
 
 
 def parse_target_string(text):
@@ -15,10 +12,12 @@ def parse_target_string(text):
     if not text:
         return None
     clean = text.replace('target:', '').strip()
-    parts = [p.strip() for p in clean.split(',') if p.strip()]
+    parts = clean.split(',')
     if len(parts) == 3:
         try:
-            return float(parts[0]), float(parts[1]), float(parts[2])
+            coordinates = tuple(map(float, parts))
+            if all(map(math.isfinite, coordinates)):
+                return coordinates
         except ValueError:
             return None
     return None
@@ -36,30 +35,14 @@ def decode_qr_from_camera(camera):
 
     w, h = camera.getWidth(), camera.getHeight()
     img_bgra = np.frombuffer(raw, dtype=np.uint8).reshape((h, w, 4))
-    img_bgr = img_bgra[:, :, :3]
-
-    if _QR_DETECTOR is not None:
-        data, bbox, _ = _QR_DETECTOR.detectAndDecode(img_bgr)
-        if bbox is not None and len(bbox) > 0:
-            coords = parse_target_string(data)
-            return True, coords
-
-    return False, None
-
-
-def read_box_target(camera, box_node=None):
-    """Комбинированное чтение: сначала пытается прочитать QR-код с камеры,
-    а при наличии узла коробки в Supervisor может проверить видимость и description."""
-    detected, coords = decode_qr_from_camera(camera)
-    if coords is not None:
-        return True, coords
-
-    # Резервный канал для отладки (если текстура QR слишком мелкая или нет cv2):
-    if box_node is not None:
-        desc_field = box_node.getField('description')
-        if desc_field is not None:
-            fallback_coords = parse_target_string(desc_field.getSFString())
-            if fallback_coords is not None:
-                return True, fallback_coords
-
+    gray = cv2.cvtColor(img_bgra, cv2.COLOR_BGRA2GRAY)
+    # Область предъявления в центре кадра исключает QR соседних коробок.
+    roi = gray[h // 5:4 * h // 5, w // 4:3 * w // 4]
+    detected = False
+    for image in (roi, cv2.threshold(roi, 75, 255, cv2.THRESH_BINARY)[1]):
+        data, corners, _ = _QR_DETECTOR.detectAndDecode(image)
+        detected |= corners is not None
+        coordinates = parse_target_string(data)
+        if coordinates is not None:
+            return detected, coordinates
     return detected, None

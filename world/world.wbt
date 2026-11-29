@@ -15,6 +15,10 @@ WorldInfo {
   basicTimeStep 16
   contactProperties [
     ContactProperties {
+      material1 "cargo"
+      coulombFriction [ 1.35 ]
+    }
+    ContactProperties {
       material1 "InteriorWheelMat"
       coulombFriction [
         0, 2, 0
@@ -96,11 +100,11 @@ DEF PICKUP_TABLE Table {
 }
 
 # --- 3 КОРОБКИ С QR / ARUCO МАРКЕРАМИ НА СТОЛЕ ---
-# Координаты доставки продублированы в description и на текстуре маркера
+# Координаты доставки записаны на текстурах QR.
 DEF BOX_QR_1 Solid {
-  translation -2.5 1.3 0.28
+  translation -2.65 1.3 0.28
+  contactMaterial "cargo"
   name "BOX_QR_1"
-  description "target: 3.5, 2.0, 0.28"
   children [
     # Основной корпус коробки (6x6x6 см)
     Shape {
@@ -163,9 +167,9 @@ DEF BOX_QR_1 Solid {
 }
 
 DEF BOX_QR_2 Solid {
-  translation -2.5 1.5 0.28
+  translation -2.65 1.5 0.28
+  contactMaterial "cargo"
   name "BOX_QR_2"
-  description "target: 3.5, 0.0, 0.28"
   children [
     Shape {
       appearance PBRAppearance {
@@ -223,9 +227,9 @@ DEF BOX_QR_2 Solid {
 }
 
 DEF BOX_QR_3 Solid {
-  translation -2.5 1.7 0.28
+  translation -2.65 1.7 0.28
+  contactMaterial "cargo"
   name "BOX_QR_3"
-  description "target: 3.5, -2.0, 0.28"
   children [
     Shape {
       appearance PBRAppearance {
@@ -403,14 +407,54 @@ DEF YOUBOT Youbot {
   controller "youbot_mission"
   supervisor TRUE
   bodySlot [
-    # Камера для чтения QR-кодов / ArUco маркеров
+    # Камера смотрит на верхнюю грань коробки в позе предъявления.
     Camera {
-      translation 0.22 0 0.12
-      rotation 0 1 0 0.15
+      translation 0.49 0 0.58
+      rotation 0 1 0 1.570796327
       name "qr_camera"
-      fieldOfView 1.0
+      fieldOfView 0.56
       width 640
       height 480
+    }
+    Solid {
+      translation -0.14 0.12 0.075
+      name "cargo tray"
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.19 0.37 0.52
+            roughness 0.8
+            metalness 0
+          }
+          geometry DEF TRAY_FLOOR Box { size 0.124 0.124 0.02 }
+        }
+        DEF TRAY_EDGE_A Pose {
+          translation 0.057 0 0.019
+          children [Shape { geometry DEF TRAY_EDGE_X Box { size 0.01 0.124 0.018 } }]
+        }
+        DEF TRAY_EDGE_B Pose {
+          translation -0.057 0 0.019
+          children [Shape { geometry USE TRAY_EDGE_X }]
+        }
+        DEF TRAY_EDGE_C Pose {
+          translation 0 0.057 0.019
+          children [Shape { geometry DEF TRAY_EDGE_Y Box { size 0.104 0.01 0.018 } }]
+        }
+        DEF TRAY_EDGE_D Pose {
+          translation 0 -0.057 0.019
+          children [Shape { geometry USE TRAY_EDGE_Y }]
+        }
+      ]
+      boundingObject Group {
+        children [
+          USE TRAY_FLOOR
+          USE TRAY_EDGE_A
+          USE TRAY_EDGE_B
+          USE TRAY_EDGE_C
+          USE TRAY_EDGE_D
+        ]
+      }
+      physics Physics { density -1 mass 0.09 }
     }
     # Лидар для обхода препятствий и ориентации в пространстве
     Lidar {

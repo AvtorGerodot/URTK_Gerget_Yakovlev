@@ -2,10 +2,11 @@
 """ДЭС-модель мобильного манипулятора youBot с чтением QR-кодов и синтез супервизора.
 
 Запуск: python3 des_youbot.py
-Создаёт: supervisor_youbot.json и des_youbot_results.json
+Создаёт: supervisor_youbot.json
 """
 from collections import deque
 import json
+from pathlib import Path
 
 
 class DES:
@@ -143,187 +144,74 @@ def supcon(plant, specs, sigma_uc):
     return h_states, h, log
 
 
-# ================================================================
-# АЛФАВИТ И МОДЕЛЬ ОБЪЕКТА (5 КОМПОНЕНТОВ)
-# ================================================================
+# События подтверждения выдаются после измерений в симуляторе.
 UC = {
-    'b_arrive', 'b_block',
-    'a_reached', 'a_stowed',
-    'g_ok', 'g_miss', 'g_slip',
-    'v_detect', 'v_qr_ok', 'v_lost'
+    'b_arrive', 'b_block', 'a_reached', 'a_presented', 'a_on_tray',
+    'a_at_tray', 'a_at_target', 'a_stowed', 'g_ok', 'g_on_tray',
+    'g_loaded', 'g_placed', 'v_qr_ok', 'mission_failed',
 }
-UO = {'g_slip'}
-GO = ['b_go_table', 'b_go_deliver', 'b_go_home']
+UO = set()
+CYCLE = (
+    'b_go_table', 'b_arrive',
+    'a_reach', 'a_reached', 'g_close', 'g_ok',
+    'a_present', 'a_presented', 'v_qr_ok',
+    'a_to_tray', 'a_on_tray', 'g_release_tray', 'g_on_tray', 'a_stow', 'a_stowed',
+    'b_go_deliver', 'b_arrive',
+    'a_from_tray', 'a_at_tray', 'g_reload', 'g_loaded',
+    'a_to_target', 'a_at_target', 'g_put', 'g_placed', 'a_stow', 'a_stowed',
+    'b_go_home', 'b_arrive',
+)
 
 
-def plant_components(with_giveup=True):
-    # 1. Платформа (Base):
-    #    H - старт в комнате, T - стол погрузки в комнате, D - внешний стол доставки
-    base = DES(
-        'Base',
-        GO + ['b_arrive', 'b_block', 'b_replan', 'g_ok', 'g_put'],
-        {
-            ('H', 'b_go_table'): 'mT',
-            ('D', 'b_go_table'): 'mT',
-            ('T', 'b_go_table'): 'mT',
-            ('T', 'b_go_deliver'): 'mD',
-            ('T', 'b_go_home'): 'mH',
-            ('D', 'b_go_home'): 'mH',
-            ('mT', 'b_arrive'): 'T',
-            ('mD', 'b_arrive'): 'D',
-            ('mH', 'b_arrive'): 'H',
-            ('mT', 'b_block'): 'sT',
-            ('mD', 'b_block'): 'sD',
-            ('mH', 'b_block'): 'sH',
-            ('sT', 'b_replan'): 'mT',
-            ('sD', 'b_replan'): 'mD',
-            ('sH', 'b_replan'): 'mH',
-            ('T', 'g_ok'): 'T',
-            ('D', 'g_put'): 'D',
-        },
-        'H',
-        ['H']
-    )
-
-    # 2. Манипулятор (Arm):
-    #    S - сложен, R - выдвигается, X - выдвинут, W - складывается
-    arm = DES(
-        'Arm',
-        ['a_reach', 'a_reached', 'a_stow', 'a_stowed', 'g_ok', 'g_put'],
-        {
-            ('S', 'a_reach'): 'R',
-            ('R', 'a_reached'): 'X',
-            ('X', 'a_stow'): 'W',
-            ('W', 'a_stowed'): 'S',
-            ('X', 'g_ok'): 'X',
-            ('X', 'g_put'): 'X',
-        },
-        'S',
-        ['S']
-    )
-
-    # 3. Схват (Grip):
-    #    O - открыт, C - закрывается, D - держит коробку
-    grip = DES(
-        'Grip',
-        ['g_close', 'g_ok', 'g_miss', 'g_put', 'g_slip'],
-        {
-            ('O', 'g_close'): 'C',
-            ('C', 'g_ok'): 'D',
-            ('C', 'g_miss'): 'O',
-            ('D', 'g_put'): 'O',
-            ('D', 'g_slip'): 'O',
-        },
-        'O',
-        ['O']
-    )
-
-    # 4. Зрение и декодер QR-кода (VisionQR):
-    #    Sr - поиск коробки, F - коробка видна, Q - QR декодирован (координаты в памяти)
-    vis = DES(
-        'VisionQR',
-        ['v_detect', 'v_qr_ok', 'v_lost'],
-        {
-            ('Sr', 'v_detect'): 'F',
-            ('F', 'v_qr_ok'): 'Q',
-            ('F', 'v_lost'): 'Sr',
-            ('Q', 'v_lost'): 'Sr',
-        },
-        'Sr',
-        ['Sr', 'F', 'Q']
-    )
-
-    # 5. Коробка (Object):
-    #    Tb - на входном столе, Hn - в захвате, Fl - на полу, Bx - доставлена, Un - отказ
-    obj_t = {
-        ('Tb', 'g_ok'): 'Hn',
-        ('Hn', 'g_slip'): 'Fl',
-        ('Hn', 'g_put'): 'Bx',
-    }
-    obj_sigma = ['g_ok', 'g_slip', 'g_put']
-    if with_giveup:
-        obj_t[('Fl', 'o_giveup')] = 'Un'
-        obj_sigma.append('o_giveup')
-    obj = DES('Object', obj_sigma, obj_t, 'Tb', ['Bx', 'Un'])
-
-    return base, arm, grip, vis, obj
+def automaton(name, initial, marked, edges):
+    transitions = {(source, event): target for source, event, target in edges}
+    states = {initial} | {source for source, _, _ in edges} | {target for _, _, target in edges}
+    transitions.update({(state, 'mission_failed'): 'Fault' for state in states})
+    return DES(name, {event for _, event in transitions}, transitions, initial, [*marked, 'Fault'])
 
 
-# ================================================================
-# СПЕЦИФИКАЦИИ БЕЗОПАСНОСТИ И ПОСЛЕДОВАТЕЛЬНОСТИ (E1, E2, E3, E5, E6)
-# ================================================================
-def spec_motion():
-    """E1 (R1): Манипулятор не движется при движении платформы - и наоборот."""
-    t = {}
-    for e in GO:
-        t[('Free', e)] = 'Base'
-    t[('Base', 'b_arrive')] = 'Free'
-    t[('Base', 'b_block')] = 'Base'
-    t[('Base', 'b_replan')] = 'Base'
-    for e in ('a_reach', 'a_stow'):
-        t[('Free', e)] = 'Arm'
-    for e in ('a_reached', 'a_stowed'):
-        t[('Arm', e)] = 'Free'
-    return DES(
-        'E1',
-        GO + ['b_arrive', 'b_block', 'b_replan', 'a_reach', 'a_reached', 'a_stow', 'a_stowed'],
-        t,
-        'Free',
-        ['Free', 'Base', 'Arm']
-    )
+def plant_components():
+    base = automaton('Base', 'H', ['H'], [
+        ('H', 'b_go_table', 'mT'), ('T', 'b_go_deliver', 'mD'), ('D', 'b_go_home', 'mH'),
+        *[(f'm{pose}', 'b_arrive', pose) for pose in 'TDH'],
+        *[(f'm{pose}', 'b_block', f's{pose}') for pose in 'TDH'],
+        *[(f's{pose}', 'b_replan', f'm{pose}') for pose in 'TDH'],
+    ])
+    arm = automaton('Arm', 'S', ['S'], [
+        ('S', 'a_reach', 'Reaching'), ('Reaching', 'a_reached', 'Pickup'),
+        ('Pickup', 'a_present', 'Presenting'), ('Presenting', 'a_presented', 'Camera'),
+        ('Camera', 'a_to_tray', 'Loading'), ('Loading', 'a_on_tray', 'Tray'),
+        ('S', 'a_from_tray', 'Reloading'), ('Reloading', 'a_at_tray', 'Tray'),
+        ('Tray', 'a_to_target', 'Unloading'), ('Unloading', 'a_at_target', 'Drop'),
+        ('Tray', 'a_stow', 'Stowing'), ('Drop', 'a_stow', 'Stowing'),
+        ('Stowing', 'a_stowed', 'S'),
+    ])
+    grip = automaton('Grip', 'Open', ['Open'], [
+        ('Open', 'g_close', 'Closing'), ('Closing', 'g_ok', 'Held'),
+        ('Held', 'g_release_tray', 'ReleasingTray'), ('ReleasingTray', 'g_on_tray', 'Open'),
+        ('Open', 'g_reload', 'Reloading'), ('Reloading', 'g_loaded', 'Held'),
+        ('Held', 'g_put', 'ReleasingTable'), ('ReleasingTable', 'g_placed', 'Open'),
+    ])
+    vision = automaton('VisionQR', 'Waiting', ['Decoded'], [
+        ('Waiting', 'a_presented', 'Presented'), ('Presented', 'v_qr_ok', 'Decoded'),
+    ])
+    box = automaton('Object', 'OnPickupTable', ['Delivered'], [
+        ('OnPickupTable', 'g_ok', 'InGripper'),
+        ('InGripper', 'g_on_tray', 'OnTray'),
+        ('OnTray', 'g_loaded', 'InGripperAgain'),
+        ('InGripperAgain', 'g_placed', 'Delivered'),
+    ])
+    return base, arm, grip, vision, box
 
 
-def spec_posture():
-    """E2: Платформа трогается только со сложенным манипулятором."""
-    t = {('In', 'a_reach'): 'Out', ('Out', 'a_stowed'): 'In'}
-    for e in GO:
-        t[('In', e)] = 'In'
-    return DES('E2', GO + ['a_reach', 'a_stowed'], t, 'In', ['In', 'Out'])
-
-
-def spec_seen_qr():
-    """E3: Захват закрывается (g_close) только когда коробка обнаружена и её QR-код прочитан (v_qr_ok)."""
-    return DES(
-        'E3',
-        ['v_qr_ok', 'v_lost', 'g_close'],
-        {
-            ('N', 'v_qr_ok'): 'Y',
-            ('Y', 'v_qr_ok'): 'Y',
-            ('Y', 'v_lost'): 'N',
-            ('N', 'v_lost'): 'N',
-            ('Y', 'g_close'): 'Y',
-        },
-        'N',
-        ['N', 'Y']
-    )
-
-
-def spec_close_extended():
-    """E5: Захват закрывается только при выдвинутом манипуляторе."""
-    return DES(
-        'E5',
-        ['a_reached', 'a_stow', 'g_close'],
-        {('Nx', 'a_reached'): 'Ex', ('Ex', 'a_stow'): 'Nx', ('Ex', 'g_close'): 'Ex'},
-        'Nx',
-        ['Nx', 'Ex']
-    )
-
-
-def spec_qr_memory():
-    """E6: Выезд на доставку (b_go_deliver) разрешён только после чтения QR-кода (v_qr_ok)."""
-    return DES(
-        'E6',
-        ['v_qr_ok', 'b_go_deliver', 'g_put'],
-        {
-            ('WaitQR', 'v_qr_ok'): 'HasCoords',
-            ('HasCoords', 'v_qr_ok'): 'HasCoords',
-            ('HasCoords', 'b_go_deliver'): 'HasCoords',
-            ('HasCoords', 'g_put'): 'WaitQR',
-            ('WaitQR', 'g_put'): 'WaitQR',
-        },
-        'WaitQR',
-        ['WaitQR', 'HasCoords']
-    )
+def spec_sequence():
+    """Взаимно исключает операции базы и руки и допускает раздельные подтверждения."""
+    edges = [(step, event, step + 1) for step, event in enumerate(CYCLE)]
+    for step, event in enumerate(CYCLE):
+        if event == 'b_arrive':
+            stopped = f'stopped_{step}'
+            edges.extend([(step, 'b_block', stopped), (stopped, 'b_replan', step)])
+    return automaton('Mission', 0, [len(CYCLE)], edges)
 
 
 def restrict(h, hs):
@@ -354,37 +242,19 @@ def export_supervisor(sup, path):
 
 
 def main():
-    print('=' * 72)
-    print('1. Композиция объекта G без события o_giveup')
-    comps0 = plant_components(with_giveup=False)
-    for c in comps0:
-        print('   %-10s |X| = %d, |Sigma| = %d' % (c.name, len(c.X), len(c.sigma)))
-    g0, st0 = parallel(*comps0)
-    nb0, bad0 = nonblocking(g0, st0)
-    print('   Достижимо: %d, переходов: %d, неблокирующий: %s (блокирующих: %d)' % (
-        len(st0), len(g0.f), nb0, len(bad0)))
-
-    print('=' * 72)
-    print('2. Композиция объекта G с событием o_giveup и чтением QR-кода')
-    comps = plant_components(with_giveup=True)
-    g, st = parallel(*comps)
-    nb, bad = nonblocking(g, st)
-    print('   Достижимо: %d, переходов: %d, неблокирующий: %s' % (len(st), len(g.f), nb))
-
-    print('=' * 72)
-    print('3. Монолитный синтез супервизора по спецификациям E1, E2, E3, E5, E6')
-    specs = [spec_motion(), spec_posture(), spec_seen_qr(), spec_close_extended(), spec_qr_memory()]
-    hs, h, log = supcon(g, specs, UC)
-    for it, nbad, nblk, _ in log:
-        print('   Итерация %d: удалено по управляемости %d, по блокировке %d' % (it, nbad, nblk))
-    sup = restrict(h, hs)
-    delivered = trace_to(sup, {x for x in sup.xm if x[0][4] == 'Bx'})
-    print('   Супервизор: %d состояний, %d переходов' % (len(hs), len(sup.f)))
-    print('   Кратчайшая успешная миссия доставки 1 коробки (%d событий):' % len(delivered))
-    print('     ', ' -> '.join(delivered))
-
-    export_supervisor(sup, 'supervisor_youbot.json')
-    print('   Таблица супервизора записана в supervisor_youbot.json')
+    plant, states = parallel(*plant_components())
+    print(f'Объект: {len(states)} состояний, {len(plant.f)} переходов')
+    retained, constrained, iterations = supcon(plant, [spec_sequence()], UC)
+    if not retained:
+        raise RuntimeError('Синтез дал пустой супервизор')
+    supervisor = restrict(constrained, retained)
+    delivered = {state for state in supervisor.xm if state[0][4] == 'Delivered'}
+    trace = trace_to(supervisor, delivered)
+    if trace != list(CYCLE) or not nonblocking(supervisor, retained)[0]:
+        raise RuntimeError('Супервизор не пропускает штатный неблокирующий цикл')
+    print(f'Супервизор: {len(retained)} состояний, {len(supervisor.f)} переходов')
+    print('Цикл:', ' -> '.join(trace))
+    export_supervisor(supervisor, Path(__file__).with_name('supervisor_youbot.json'))
 
 
 if __name__ == '__main__':

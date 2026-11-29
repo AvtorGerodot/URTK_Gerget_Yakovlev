@@ -18,28 +18,22 @@ ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 
-from supervisor_runtime import Supervisor as DesSupervisor, SupervisorViolation  # noqa: E402
+from supervisor_runtime import Supervisor as DesSupervisor  # noqa: E402
 from navigation_lidar import YoubotNavigator, wrap_angle  # noqa: E402
-from qr_perception import read_box_target  # noqa: E402
+from manipulation import BoxHandler, ManipulationError, TRAY_CENTER  # noqa: E402
+from qr_perception import decode_qr_from_camera  # noqa: E402
 
 LOGDIR = os.path.join(os.path.dirname( os.path.dirname(HERE)), 'logs')
 os.makedirs(LOGDIR, exist_ok=True)
 
 # Позы, заданные миссией в координатах GPS.
 HOME_POSE = (-4.0, 0.0, 0.0)
-PICKUP_POSE = (-2.50, 0.68, math.pi / 2)
-BOX_DEFS = ['BOX_QR_1', 'BOX_QR_2', 'BOX_QR_3']
-TABLE_CLEARANCE = 0.42  # от края столешницы до центра базы, м
-DELIVERY_TABLE_HALF_WIDTH = 0.30
+PICKUP_X = -3.16
+BOXES = [('BOX_QR_1', 1.30), ('BOX_QR_2', 1.50), ('BOX_QR_3', 1.70)]
+DELIVERY_APPROACH = 0.54
 ARRIVAL_POSITION_TOL = 0.065
 ARRIVAL_YAW_TOL = 0.08
-ARM_TOL = 0.04
 
-ARM_POSES = {
-    'stow_empty': (0.0, 1.57, -2.635, 1.78, 0.0),
-    'stow_held': (0.0, 0.678, 0.682, 1.74, 0.0),
-    'table': (0.0, 0.0, -0.77, -1.21, 0.0),
-}
 
 R = Supervisor()
 DT = int(R.getBasicTimeStep())
@@ -50,15 +44,6 @@ else:
     from navigation_nav2 import Nav2Navigator
 
     nav = Nav2Navigator(R, DT)
-arm_m = [R.getDevice(f'arm{i}') for i in range(1, 6)]
-arm_s = [R.getDevice(f'arm{i}sensor') for i in range(1, 6)]
-fing_m = [R.getDevice('finger::left'), R.getDevice('finger::right')]
-cam = R.getDevice('qr_camera')
-
-for s in arm_s:
-    s.enable(DT)
-cam.enable(DT * 2)
-
 sup = DesSupervisor(os.path.join(ROOT, 'supervisor_youbot.json'))
 log_rows = []
 
@@ -95,42 +80,34 @@ def step_sim(steps=1):
         nav.step()
 
 
-def set_arm(pose_name):
-    for m, q in zip(arm_m, ARM_POSES[pose_name]):
-        m.setPosition(q)
+def skill(start, done, action, info='', confirmation=None):
+    if not command(start, lambda: None, info):
+        raise RuntimeError(f'Супервизор запретил команду {start}')
+    result = action()
+    event(done, confirmation(result) if confirmation else info)
+    return result
 
 
-def set_gripper(opened):
-    for m in fing_m:
-        m.setPosition(0.025 if opened else 0.0)
+def read_qr(handler, camera):
+    camera.enable(DT * 2)
+    try:
+        deadline = R.getTime() + 4.0
+        while R.getTime() < deadline:
+            handler.pause(0.13)
+            _, target = decode_qr_from_camera(camera)
+            if target is not None:
+                return target
+    finally:
+        camera.disable()
+    raise ManipulationError('QR на удерживаемой коробке не прочитан')
 
 
-def arm_settled(pose_name):
-    return max(abs(s.getValue() - q) for s, q in zip(arm_s, ARM_POSES[pose_name])) < ARM_TOL
-
-
-def move_arm_supervised(pose_name, cmd_event, info=''):
-    """Выдвигает или складывает манипулятор с проверкой разрешения у супервизора."""
-    # Выдвинутая рука может перекрывать лучи лидара перед базой.
-    nav.scan_enabled = False
-    if not command(cmd_event, lambda: set_arm(pose_name), info):
-        raise RuntimeError(f'Супервизор запретил команду {cmd_event}')
-    t0 = R.getTime()
-    while not arm_settled(pose_name):
-        step_sim()
-        if R.getTime() - t0 > 8.0:
-            break
-    step_sim(10)
-    event('a_reached' if cmd_event == 'a_reach' else 'a_stowed', pose_name)
-    nav.scan_enabled = cmd_event == 'a_stow'
-
-
-def navigate_supervised(goal_pose, go_event, carrying_box=None, dock_at_table=False):
+def navigate_supervised(goal_pose, go_event, check_cargo=None):
     """Передаёт позу назначения Nav2 после разрешения супервизора."""
     nav.wait_until_ready(step_sim)
 
     def parking_pose():
-        if dock_at_table:
+        if go_event == 'b_go_deliver':
             return nav.delivery_pose(*goal_pose[:2])
         return goal_pose
 
@@ -139,11 +116,9 @@ def navigate_supervised(goal_pose, go_event, carrying_box=None, dock_at_table=Fa
         raise RuntimeError(f'Супервизор запретил команду движения {go_event}')
 
     def step_with_cargo():
-        if carrying_box is not None:
-            x, y, _ = nav.get_pose()
-            carrying_box.getField('translation').setSFVec3f([x, y, 0.24])
-            carrying_box.resetPhysics()
         step_sim()
+        if check_cargo is not None:
+            check_cargo()
 
     if not nav.navigate(approach, step_with_cargo):
         event('b_block', 'Nav2 прервал планирование или движение')
@@ -165,83 +140,81 @@ def navigate_supervised(goal_pose, go_event, carrying_box=None, dock_at_table=Fa
     event('b_arrive', f'at ({x:.2f}, {y:.2f})')
 
 
-def run_mission():
-    set_arm('stow_empty')
-    set_gripper(True)
-    while not arm_settled('stow_empty'):
-        step_sim()
+def run_mission(handler):
+    camera = R.getDevice('qr_camera')
+    handler.open()
+    handler.stow()
     nav.scan_enabled = True
 
-    for idx, box_def in enumerate(BOX_DEFS, start=1):
-        print(f'\n--- ЦИКЛ ДОСТАВКИ КОРОБКИ #{idx} ({box_def}) ---')
-        box_node = R.getFromDef(box_def)
-        if box_node is None:
-            raise RuntimeError(f'Узел {box_def} не найден в мире Webots!')
+    for index, (box_def, slot_y) in enumerate(BOXES):
+        print(f'\n--- ЦИКЛ ДОСТАВКИ КОРОБКИ #{index + 1} ({box_def}) ---')
+        box = R.getFromDef(box_def)
+        if box is None:
+            raise ManipulationError(f'Коробка {box_def} отсутствует в сцене')
 
-        # 1. Подъехать к столу с коробками внутри комнаты
-        navigate_supervised(PICKUP_POSE, 'b_go_table')
+        navigate_supervised((PICKUP_X, slot_y, 0.0), 'b_go_table')
+        nav.scan_enabled = False
+        skill('a_reach', 'a_reached', lambda: handler.reach(box), box_def)
+        skill('g_close', 'g_ok', lambda: handler.grasp(box), box_def,
+              lambda height: f'{box_def}, подъём {height:.3f} м')
 
-        # 2. Обнаружить коробку и считать координаты доставки из QR-кода
-        detected, target_xyz = read_box_target(cam, box_node)
-        if not detected or target_xyz is None:
-            raise RuntimeError(f'Не удалось прочитать QR-код коробки {box_def}')
-        event('v_detect', f'{box_def} в кадре')
-        event('v_qr_ok', f'target={target_xyz}')
+        skill('a_present', 'a_presented', handler.present, 'коробка перед камерой')
+        destination = read_qr(handler, camera)
+        event('v_qr_ok', f'target={destination}')
 
-        # 3. Выдвинуть манипулятор, захватить коробку, сложить манипулятор
-        move_arm_supervised('table', 'a_reach', 'к коробке на столе')
-        command('g_close', lambda: set_gripper(False), f'захват {box_def}')
-        step_sim(20)
-        # Переносим коробку на платформу робота (черновой захват)
-        rx, ry, _ = nav.get_pose()
-        box_node.getField('translation').setSFVec3f([rx, ry, 0.24])
-        box_node.resetPhysics()
-        event('g_ok', f'{box_def} закреплена')
-        move_arm_supervised('stow_held', 'a_stow', 'в транспортное положение')
+        above = skill('a_to_tray', 'a_on_tray', lambda: handler.prepare_place(TRAY_CENTER))
+        skill('g_release_tray', 'g_on_tray', lambda: handler.place(TRAY_CENTER, above),
+              'открыть схват над лотком', lambda _: 'коробка лежит на лотке')
+        skill('a_stow', 'a_stowed', handler.stow)
+        nav.scan_enabled = True
 
-        # 4. Выехать из комнаты, обойти препятствия и подъехать к целевому столу доставки
-        tx, ty, tz = target_xyz
-        delivery_pose = (tx - DELIVERY_TABLE_HALF_WIDTH - TABLE_CLEARANCE, ty, 0.0)
-        navigate_supervised(delivery_pose, 'b_go_deliver', carrying_box=box_node, dock_at_table=True)
-
-        # 5. Выгрузить коробку на стол доставки и сложить манипулятор
-        move_arm_supervised('table', 'a_reach', 'над столом доставки')
-        command(
-            'g_put',
-            lambda: (
-                set_gripper(True),
-                box_node.getField('translation').setSFVec3f([tx, ty, tz]),
-                box_node.resetPhysics()
-            ),
-            f'выгрузка на ({tx:.2f}, {ty:.2f}, {tz:.2f})'
+        tx, ty, _ = destination
+        navigate_supervised(
+            (tx - DELIVERY_APPROACH, ty, 0.0), 'b_go_deliver',
+            check_cargo=lambda: handler.check_supported(box, TRAY_CENTER),
         )
-        step_sim(15)
-        move_arm_supervised('stow_empty', 'a_stow', 'после выгрузки')
+        nav.scan_enabled = False
 
-        # 6. Вернуться в комнату на точку старта H
+        skill('a_from_tray', 'a_at_tray', lambda: handler.reach(box), box_def)
+        skill('g_reload', 'g_loaded', lambda: handler.grasp(box), box_def,
+              lambda height: f'{box_def}, подъём с лотка {height:.3f} м')
+        target = handler.local(destination)
+        above = skill('a_to_target', 'a_at_target', lambda: handler.prepare_place(target))
+        skill('g_put', 'g_placed', lambda: handler.place(target, above),
+              f'цель {destination}', lambda _: f'измерено {tuple(round(p, 3) for p in box.getPosition())}')
+        skill('a_stow', 'a_stowed', handler.stow)
+        nav.scan_enabled = True
         navigate_supervised(HOME_POSE, 'b_go_home')
 
-        # Если остались ещё коробки — сбрасываем состояние цикла супервизора
-        if idx < len(BOX_DEFS):
+        if index + 1 < len(BOXES):
             sup.reset_cycle()
 
+    print('\nВсе 3 коробки успешно доставлены! Лог сохранён в logs/mission_qr_log.csv')
+
+
+def save_log():
     with open(os.path.join(LOGDIR, 'mission_qr_log.csv'), 'w', newline='', encoding='utf-8') as fh:
         writer = csv.writer(fh)
         writer.writerow(['t', 'kind', 'name', 'model_state', 'info'])
         writer.writerows(log_rows)
-    print('\nВсе 3 коробки успешно доставлены! Лог сохранён в logs/mission_qr_log.csv')
 
 
 if __name__ == '__main__':
+    handler = None
     try:
         if TEST_WHEELS:
             run_wheel_test(R, nav, DT, LOGDIR)
         else:
-            run_mission()
-    except SupervisorViolation as e:
-        log('ERROR', 'violation', str(e))
+            handler = BoxHandler(R, DT, step_sim)
+            run_mission(handler)
+    except (RuntimeError, TimeoutError, ValueError) as error:
+        if handler is not None:
+            handler.hold()
+        event('mission_failed', str(error))
+        raise
     finally:
         nav.stop()
-        R.step(0)
         if not TEST_WHEELS:
+            save_log()
             nav.close()
+        R.step(0)
