@@ -1,17 +1,22 @@
 # Доставка коробок youBot с ROS 2 Nav2
 
 Требуются Ubuntu 22.04, ROS 2 Humble, Webots R2025a, пакеты
-`ros-humble-navigation2` и `ros-humble-nav2-mppi-controller`. Python, запускающий
-контроллер Webots, должен импортировать `rclpy` и `numpy`. Для декодирования
+`ros-humble-navigation2`, `ros-humble-nav2-mppi-controller` и `ros-humble-rviz2`.
+Python, запускающий контроллер Webots, должен импортировать `rclpy` и `numpy`. Для декодирования
 QR из кадра существующий контроллер использует `opencv-python`.
 
-Из корня проекта в первом терминале запустите Nav2.
+Из корня проекта в первом терминале запустите Nav2 и RViz.
 
 ```bash
 source /opt/ros/humble/setup.bash
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=31
 ros2 launch "$PWD/nav2/bringup.launch.py"
 ```
+
+RViz откроется с видом сверху в кадре `map`. После запуска Webots на нём
+появятся строящаяся карта `/map`, зелёный план Nav2 `/plan`, синий след
+по `/odom`, оранжевая стрелка текущей позы и точки лидара `/scan`.
+Для запуска без графического окна добавьте `use_rviz:=false`.
 
 Во втором терминале из того же каталога запустите сцену. В обоих терминалах
 должны совпадать `ROS_DOMAIN_ID` и `ROS_LOCALHOST_ONLY`.
@@ -42,7 +47,6 @@ webots --mode=realtime --stdout --stderr world/world.wbt
 пространство и может планировать к ещё не видимой цели. MPPI в режиме
 Omni проверяет ближайшие траектории по свежим сканам и выдаёт скорости
 базы. Контроллер Webots преобразует их в скорости четырёх колёс.
-В RViz можно наблюдать `/map`, `/plan` и `/scan` с Fixed Frame `map`.
 
 Миссия задаёт позу погрузки и базу и получает координаты доставки из QR.
 Позу парковки у стола доставки контроллер выбирает по уже измеренным

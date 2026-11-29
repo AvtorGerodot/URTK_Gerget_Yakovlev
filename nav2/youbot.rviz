@@ -1,0 +1,132 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Map
+      Name: Карта
+      Enabled: true
+      Alpha: 1
+      Color Scheme: map
+      Draw Behind: true
+      Topic:
+        Value: /map
+        History Policy: Keep Last
+        Depth: 1
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+      Use Timestamp: false
+      Value: true
+    - Class: rviz_default_plugins/LaserScan
+      Name: Лидар
+      Enabled: true
+      Color Transformer: FlatColor
+      Color: 205; 76; 61
+      Alpha: 0.75
+      Decay Time: 0
+      Style: Points
+      Size (Pixels): 3
+      Topic:
+        Value: /scan
+        History Policy: Keep Last
+        Depth: 5
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Use Fixed Frame: true
+      Value: true
+    - Class: rviz_default_plugins/Path
+      Name: План Nav2
+      Enabled: true
+      Alpha: 1
+      Color: 0; 142; 97
+      Buffer Length: 1
+      Line Style: Billboards
+      Line Width: 0.055
+      Offset:
+        X: 0
+        Y: 0
+        Z: 0.025
+      Pose Style: None
+      Topic:
+        Value: /plan
+        History Policy: Keep Last
+        Depth: 5
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+      Value: true
+    - Class: rviz_default_plugins/Odometry
+      Name: Пройденный путь
+      Enabled: true
+      Keep: 1000
+      Position Tolerance: 0.10
+      Angle Tolerance: 6.3
+      Covariance:
+        Value: false
+      Shape:
+        Value: Arrow
+        Alpha: 1
+        Color: 63; 95; 209
+        Shaft Length: 0.035
+        Shaft Radius: 0.021
+        Head Length: 0.020
+        Head Radius: 0.024
+      Topic:
+        Value: /odom
+        History Policy: Keep Last
+        Depth: 10
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+      Value: true
+    - Class: rviz_default_plugins/Odometry
+      Name: Поза youBot
+      Enabled: true
+      Keep: 1
+      Position Tolerance: 0.01
+      Angle Tolerance: 0.03
+      Covariance:
+        Value: false
+      Shape:
+        Value: Arrow
+        Alpha: 1
+        Color: 237; 141; 31
+        Shaft Length: 0.24
+        Shaft Radius: 0.035
+        Head Length: 0.12
+        Head Radius: 0.075
+      Topic:
+        Value: /odom
+        History Policy: Keep Last
+        Depth: 10
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+      Value: true
+  Enabled: true
+  Global Options:
+    Background Color: 50; 53; 59
+    Fixed Frame: map
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/FocusCamera
+    - Class: rviz_default_plugins/Measure
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Current View
+      Target Frame: <Fixed Frame>
+      Angle: 0
+      Scale: 65
+      X: 0
+      Y: 0
+    Saved: ~
+Window Geometry:
+  Displays:
+    collapsed: false
+  Height: 760
+  Width: 1150
