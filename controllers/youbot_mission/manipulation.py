@@ -185,6 +185,9 @@ class BoxHandler:
     def present(self):
         self.turn_above_base(0.0)
         self.line(SCAN_CENTER + [0, 0, self.tool_offset])
+        correction = SCAN_CENTER - self.box_position(self.held)
+        if np.linalg.norm(correction) > 0.004:
+            self.line(tool_position(self.joints()) + correction)
 
     def prepare_place(self, target):
         contact = target + [0, 0, self.tool_offset + 0.003]

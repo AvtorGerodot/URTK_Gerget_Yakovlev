@@ -37,9 +37,14 @@ def decode_qr_from_camera(camera):
     img_bgra = np.frombuffer(raw, dtype=np.uint8).reshape((h, w, 4))
     gray = cv2.cvtColor(img_bgra, cv2.COLOR_BGRA2GRAY)
     # Область предъявления в центре кадра исключает QR соседних коробок.
-    roi = gray[h // 5:4 * h // 5, w // 4:3 * w // 4]
+    roi = gray[h // 8:7 * h // 8, w // 6:5 * w // 6]
     detected = False
-    for image in (roi, cv2.threshold(roi, 75, 255, cv2.THRESH_BINARY)[1]):
+    for image in (
+        roi,
+        cv2.threshold(roi, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)[1],
+        cv2.threshold(roi, 75, 255, cv2.THRESH_BINARY)[1],
+        cv2.adaptiveThreshold(roi, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 7),
+    ):
         data, corners, _ = _QR_DETECTOR.detectAndDecode(image)
         detected |= corners is not None
         coordinates = parse_target_string(data)

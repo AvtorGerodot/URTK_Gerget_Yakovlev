@@ -122,6 +122,10 @@ def navigate_supervised(goal_pose, go_event, check_cargo=None):
 
     if not nav.navigate(approach, step_with_cargo):
         event('b_block', 'Nav2 прервал планирование или движение')
+        # После остановки карта стоимости успевает принять свежие сканы.
+        retry_at = R.getTime() + 1.0
+        while R.getTime() < retry_at:
+            step_with_cargo()
         approach = parking_pose()
         if not command('b_replan', lambda: None, f'goal=({approach[0]:.2f}, {approach[1]:.2f})'):
             raise RuntimeError('Супервизор запретил перепланирование')

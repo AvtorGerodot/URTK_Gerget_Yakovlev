@@ -407,19 +407,93 @@ DEF YOUBOT Youbot {
   controller "youbot_mission"
   supervisor TRUE
   bodySlot [
-    # Камера смотрит на верхнюю грань коробки в позе предъявления.
-    Camera {
-      translation 0.49 0 0.58
-      rotation 0 1 0 1.570796327
-      name "qr_camera"
-      fieldOfView 0.56
-      width 640
-      height 480
+    # Стойка справа от руки, консоль и корпус камеры образуют жёсткий узел.
+    Solid {
+      name "QR camera gantry"
+      children [
+        DEF CAMERA_FOOT Pose {
+          translation 0.015 -0.135 0.035
+          children [Shape {
+            appearance DEF MOUNT_METAL PBRAppearance {
+              baseColor 0.34 0.38 0.42
+              roughness 0.65
+            }
+            geometry Box { size 0.075 0.052 0.025 }
+          }]
+        }
+        DEF CAMERA_POST Pose {
+          translation 0.015 -0.145 0.322
+          children [Shape {
+            appearance USE MOUNT_METAL
+            geometry Box { size 0.026 0.026 0.570 }
+          }]
+        }
+        DEF CAMERA_BOOM Pose {
+          translation 0.251 -0.145 0.602
+          children [Shape {
+            appearance USE MOUNT_METAL
+            geometry Box { size 0.498 0.024 0.024 }
+          }]
+        }
+        DEF CAMERA_CROSSBAR Pose {
+          translation 0.49 -0.0725 0.602
+          children [Shape {
+            appearance USE MOUNT_METAL
+            geometry Box { size 0.024 0.169 0.024 }
+          }]
+        }
+        DEF CAMERA_HOUSING Pose {
+          translation 0.49 0 0.590
+          children [Shape {
+            appearance DEF SENSOR_HOUSING PBRAppearance {
+              baseColor 0.12 0.16 0.21
+              roughness 0.6
+            }
+            geometry Box { size 0.052 0.064 0.018 }
+          }]
+        }
+        Camera {
+          translation 0.49 0 0.58
+          rotation 0 1 0 1.570796327
+          name "qr_camera"
+          fieldOfView 0.56
+          width 640
+          height 480
+        }
+        SpotLight {
+          location 0.49 0 0.575
+          direction 0 0 -1
+          intensity 0.8
+          attenuation 0 0 14
+          beamWidth 0.32
+          cutOffAngle 0.48
+          radius 0.45
+          castShadows FALSE
+        }
+      ]
+      boundingObject Group {
+        children [
+          USE CAMERA_FOOT
+          USE CAMERA_POST
+          USE CAMERA_BOOM
+          USE CAMERA_CROSSBAR
+          USE CAMERA_HOUSING
+        ]
+      }
+      physics Physics { density -1 mass 0.16 }
     }
     Solid {
       translation -0.14 0.12 0.075
       name "cargo tray"
       children [
+        # Кронштейн перекрывает штатную заднюю площадку и доходит до днища лотка.
+        DEF TRAY_BRACKET Pose {
+          translation 0 -0.024 -0.025
+          children [Shape {
+            appearance USE MOUNT_METAL
+            geometry Box { size 0.09 0.088 0.036 }
+          }]
+        }
         Shape {
           appearance PBRAppearance {
             baseColor 0.19 0.37 0.52
@@ -447,6 +521,7 @@ DEF YOUBOT Youbot {
       ]
       boundingObject Group {
         children [
+          USE TRAY_BRACKET
           USE TRAY_FLOOR
           USE TRAY_EDGE_A
           USE TRAY_EDGE_B
@@ -456,15 +531,49 @@ DEF YOUBOT Youbot {
       }
       physics Physics { density -1 mass 0.09 }
     }
-    # Лидар для обхода препятствий и ориентации в пространстве
-    Lidar {
-      translation 0.32 0 0.13
-      name "lidar"
-      horizontalResolution 360
-      fieldOfView 6.28318
-      numberOfLayers 1
-      minRange 0.1
-      maxRange 8.0
+    # Передний кронштейн и корпус заканчиваются ниже плоскости сканирования.
+    Solid {
+      name "front lidar bracket"
+      children [
+        DEF LIDAR_SHOE Pose {
+          translation 0.269 0 0.041
+          children [Shape {
+            appearance USE MOUNT_METAL
+            geometry Box { size 0.105 0.058 0.021 }
+          }]
+        }
+        DEF LIDAR_RISER Pose {
+          translation 0.316 0 0.075
+          children [Shape {
+            appearance USE MOUNT_METAL
+            geometry Box { size 0.024 0.037 0.053 }
+          }]
+        }
+        DEF LIDAR_HOUSING Pose {
+          translation 0.32 0 0.111
+          children [Shape {
+            appearance USE SENSOR_HOUSING
+            geometry Cylinder { radius 0.026 height 0.035 }
+          }]
+        }
+        Lidar {
+          translation 0.32 0 0.13
+          name "lidar"
+          horizontalResolution 360
+          fieldOfView 6.28318
+          numberOfLayers 1
+          minRange 0.1
+          maxRange 8.0
+        }
+      ]
+      boundingObject Group {
+        children [
+          USE LIDAR_SHOE
+          USE LIDAR_RISER
+          USE LIDAR_HOUSING
+        ]
+      }
+      physics Physics { density -1 mass 0.045 }
     }
     # Датчики позиционирования (для отладки навигации в точку доставки)
     GPS {
