@@ -25,10 +25,10 @@ from qr_perception import read_box_target  # noqa: E402
 LOGDIR = os.path.join(os.path.dirname( os.path.dirname(HERE)), 'logs')
 os.makedirs(LOGDIR, exist_ok=True)
 
-# Ключевые координаты мира (соответствуют вашему файлу world.wbt)
+# Позы, заданные миссией в координатах GPS.
 HOME_POSE = (-4.0, 0.0, 0.0)
+PICKUP_POSE = (-2.50, 0.68, math.pi / 2)
 BOX_DEFS = ['BOX_QR_1', 'BOX_QR_2', 'BOX_QR_3']
-PICKUP_APPROACH_DIST = 0.52
 TABLE_CLEARANCE = 0.42  # от края столешницы до центра базы, м
 DELIVERY_TABLE_HALF_WIDTH = 0.30
 ARRIVAL_POSITION_TOL = 0.065
@@ -111,6 +111,8 @@ def arm_settled(pose_name):
 
 def move_arm_supervised(pose_name, cmd_event, info=''):
     """Выдвигает или складывает манипулятор с проверкой разрешения у супервизора."""
+    # Выдвинутая рука может перекрывать лучи лидара перед базой.
+    nav.scan_enabled = False
     if not command(cmd_event, lambda: set_arm(pose_name), info):
         raise RuntimeError(f'Супервизор запретил команду {cmd_event}')
     t0 = R.getTime()
@@ -120,12 +122,20 @@ def move_arm_supervised(pose_name, cmd_event, info=''):
             break
     step_sim(10)
     event('a_reached' if cmd_event == 'a_reach' else 'a_stowed', pose_name)
+    nav.scan_enabled = cmd_event == 'a_stow'
 
 
-def navigate_supervised(goal_pose, go_event, carrying_box=None):
+def navigate_supervised(goal_pose, go_event, carrying_box=None, dock_at_table=False):
     """Передаёт позу назначения Nav2 после разрешения супервизора."""
     nav.wait_until_ready(step_sim)
-    if not command(go_event, lambda: None, f'goal=({goal_pose[0]:.2f}, {goal_pose[1]:.2f})'):
+
+    def parking_pose():
+        if dock_at_table:
+            return nav.delivery_pose(*goal_pose[:2])
+        return goal_pose
+
+    approach = parking_pose()
+    if not command(go_event, lambda: None, f'goal=({approach[0]:.2f}, {approach[1]:.2f})'):
         raise RuntimeError(f'Супервизор запретил команду движения {go_event}')
 
     def step_with_cargo():
@@ -135,22 +145,23 @@ def navigate_supervised(goal_pose, go_event, carrying_box=None):
             carrying_box.resetPhysics()
         step_sim()
 
-    if not nav.navigate(goal_pose, step_with_cargo):
+    if not nav.navigate(approach, step_with_cargo):
         event('b_block', 'Nav2 прервал планирование или движение')
-        if not command('b_replan', lambda: None, 'Повторная цель Nav2'):
+        approach = parking_pose()
+        if not command('b_replan', lambda: None, f'goal=({approach[0]:.2f}, {approach[1]:.2f})'):
             raise RuntimeError('Супервизор запретил перепланирование')
-        if not nav.navigate(goal_pose, step_with_cargo):
+        if not nav.navigate(approach, step_with_cargo):
             event('b_block', 'Повторная попытка Nav2 завершилась отказом')
-            raise RuntimeError(f'Nav2 не достиг цели {goal_pose}')
+            raise RuntimeError(f'Nav2 не достиг цели {approach}')
 
     for _ in range(10):
         step_with_cargo()
     x, y, yaw = nav.get_pose()
-    gx, gy, gyaw = goal_pose
+    gx, gy, gyaw = approach
     position_error = math.hypot(x - gx, y - gy)
     yaw_error = abs(wrap_angle(yaw - gyaw))
     if position_error > ARRIVAL_POSITION_TOL or yaw_error > ARRIVAL_YAW_TOL:
-        raise RuntimeError(f'Поза после остановки {(x, y, yaw)} вне допуска цели {goal_pose}')
+        raise RuntimeError(f'Поза после остановки {(x, y, yaw)} вне допуска цели {approach}')
     event('b_arrive', f'at ({x:.2f}, {y:.2f})')
 
 
@@ -159,10 +170,7 @@ def run_mission():
     set_gripper(True)
     while not arm_settled('stow_empty'):
         step_sim()
-
-    pickup_table = R.getFromDef('PICKUP_TABLE')
-    _, table_length, _ = pickup_table.getField('size').getSFVec3f()
-    table_edge_y = pickup_table.getPosition()[1] - table_length / 2
+    nav.scan_enabled = True
 
     for idx, box_def in enumerate(BOX_DEFS, start=1):
         print(f'\n--- ЦИКЛ ДОСТАВКИ КОРОБКИ #{idx} ({box_def}) ---')
@@ -170,13 +178,8 @@ def run_mission():
         if box_node is None:
             raise RuntimeError(f'Узел {box_def} не найден в мире Webots!')
 
-        box_pos = box_node.getPosition()
-        # Все парковки вдоль передней кромки стола, с учётом габарита базы.
-        pickup_y = min(box_pos[1] - PICKUP_APPROACH_DIST, table_edge_y - TABLE_CLEARANCE)
-        pickup_pose = (box_pos[0], pickup_y, math.pi / 2.0)
-
         # 1. Подъехать к столу с коробками внутри комнаты
-        navigate_supervised(pickup_pose, 'b_go_table')
+        navigate_supervised(PICKUP_POSE, 'b_go_table')
 
         # 2. Обнаружить коробку и считать координаты доставки из QR-кода
         detected, target_xyz = read_box_target(cam, box_node)
@@ -198,8 +201,8 @@ def run_mission():
 
         # 4. Выехать из комнаты, обойти препятствия и подъехать к целевому столу доставки
         tx, ty, tz = target_xyz
-        delivery_pose = nav.delivery_pose(tx - DELIVERY_TABLE_HALF_WIDTH - TABLE_CLEARANCE, ty)
-        navigate_supervised(delivery_pose, 'b_go_deliver', carrying_box=box_node)
+        delivery_pose = (tx - DELIVERY_TABLE_HALF_WIDTH - TABLE_CLEARANCE, ty, 0.0)
+        navigate_supervised(delivery_pose, 'b_go_deliver', carrying_box=box_node, dock_at_table=True)
 
         # 5. Выгрузить коробку на стол доставки и сложить манипулятор
         move_arm_supervised('table', 'a_reach', 'над столом доставки')

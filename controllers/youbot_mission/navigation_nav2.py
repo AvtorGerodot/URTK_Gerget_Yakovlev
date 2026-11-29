@@ -21,11 +21,13 @@ from sensor_msgs.msg import LaserScan
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
 from navigation_lidar import V_MAX, W_MAX, YoubotNavigator, wrap_angle
-from navigation_map import build_map, delivery_parking_y
+from navigation_map import LidarMap
 
 
 # Положение лидара в bodySlot мира Webots.
-LIDAR_X, LIDAR_Z = 0.20, 0.08
+LIDAR_X, LIDAR_Z = 0.32, 0.13
+SCAN_PERIOD = 0.064
+MAP_PERIOD = 0.192
 STARTUP_TIMEOUT = 30.0
 NAVIGATION_TIMEOUT = 150.0  # секунд моделирования на одну цель
 CMD_TIMEOUT = 0.30         # секунд моделирования без команды скорости
@@ -34,6 +36,11 @@ BT_PATH = Path(__file__).resolve().parents[2] / 'nav2' / 'navigate_to_pose.xml'
 
 def yaw_quaternion(yaw):
     return Quaternion(z=math.sin(yaw / 2), w=math.cos(yaw / 2))
+
+
+def sim_stamp(sim_time):
+    seconds, nanoseconds = divmod(round(sim_time * 1e9), 10**9)
+    return Time(sec=seconds, nanosec=nanoseconds)
 
 
 def transform(parent, child, stamp, x=0.0, y=0.0, z=0.0, yaw=0.0):
@@ -51,7 +58,7 @@ def transform(parent, child, stamp, x=0.0, y=0.0, z=0.0, yaw=0.0):
 class Nav2Navigator(YoubotNavigator):
     def __init__(self, robot, dt):
         super().__init__(robot, dt)
-        self.map = build_map(robot)
+        self.map = LidarMap()
         self.context = Context()
         rclpy.init(args=[], context=self.context)
         self.node = rclpy.create_node('youbot_webots', context=self.context)
@@ -69,13 +76,18 @@ class Nav2Navigator(YoubotNavigator):
         self.action = ActionClient(self.node, NavigateToPose, '/navigate_to_pose')
         self.lifecycle = self.node.create_client(GetState, '/bt_navigator/get_state')
         self.node.create_subscription(Twist, '/youbot/nav2_cmd_vel', self._on_velocity, 1)
+        self.node.create_subscription(
+            OccupancyGrid, '/global_costmap/costmap', self._on_costmap, 1,
+        )
         self.goal_active = False
         self.last_command = None
         self.previous_pose = None
         self.next_scan = 0.0
+        self.next_map = 0.0
+        self.scan_enabled = False
+        self.costmap_bounds = None
         self.ready = False
-        self.map_pub.publish(self.map)
-        # GPS и компас Webots уже дают позу в той же ENU, в которой построена карта.
+        # Карта строится в абсолютной ENU одометрии GPS и компаса.
         self.static_tf.sendTransform([
             transform('map', 'odom', Time()),
             transform('base_link', 'lidar_link', Time(), x=LIDAR_X, z=LIDAR_Z),
@@ -88,20 +100,26 @@ class Nav2Navigator(YoubotNavigator):
         self.context.try_shutdown()
 
     def delivery_pose(self, x, y):
-        return x, delivery_parking_y(self.map, x, y), 0.0
+        return x, self.map.delivery_parking_y(x, y), 0.0
 
     def step(self):
         super().step()
         now = self.robot.getTime()
-        seconds, nanoseconds = divmod(round(now * 1e9), 10**9)
-        stamp = Time(sec=seconds, nanosec=nanoseconds)
+        stamp = sim_stamp(now)
         self.clock_pub.publish(Clock(clock=stamp))
         x, y, yaw = self.get_pose()
         if all(math.isfinite(value) for value in (x, y, yaw)):
             self._publish_odometry(now, stamp, x, y, yaw)
-            if now >= self.next_scan:
-                self._publish_scan(stamp)
-                self.next_scan = now + 0.064
+            if self.scan_enabled and now >= self.next_scan:
+                scan = self._publish_scan(stamp)
+                self.next_scan = now + SCAN_PERIOD
+                if now >= self.next_map:
+                    updated = self.map.observe(scan, (x, y, yaw), LIDAR_X)
+                    if not self.map.evidence.size:
+                        updated = self.map.cover((x, y), (x, y))
+                    if updated:
+                        self.map_pub.publish(self.map.message(stamp))
+                    self.next_map = now + MAP_PERIOD
         self.executor.spin_once(timeout_sec=0)
         if self.goal_active and (self.last_command is None or now - self.last_command > CMD_TIMEOUT):
             self.stop()
@@ -132,9 +150,9 @@ class Nav2Navigator(YoubotNavigator):
         scan = LaserScan()
         scan.header.stamp = stamp
         scan.header.frame_id = 'lidar_link'
-        scan.angle_min = -self.lidar.getFov() / 2
-        scan.angle_max = self.lidar.getFov() / 2
-        scan.angle_increment = (scan.angle_max - scan.angle_min) / (len(ranges) - 1)
+        scan.angle_increment = self.lidar.getFov() / len(ranges)
+        scan.angle_min = -(len(ranges) - 1) * scan.angle_increment / 2
+        scan.angle_max = -scan.angle_min
         scan.range_min = self.lidar.getMinRange()
         scan.range_max = self.lidar.getMaxRange()
         # Корпус не должен попадать в costmap или очищать закрытые им лучи.
@@ -147,6 +165,7 @@ class Nav2Navigator(YoubotNavigator):
                     ranges[index] = math.nan
         scan.ranges = ranges
         self.scan_pub.publish(scan)
+        return scan
 
     def _on_velocity(self, velocity):
         if not self.goal_active:
@@ -159,6 +178,19 @@ class Nav2Navigator(YoubotNavigator):
         scale = V_MAX / max(V_MAX, speed)
         self.set_wheels(vx * scale, vy * scale, max(-W_MAX, min(W_MAX, omega)))
         self.last_command = self.robot.getTime()
+
+    def _on_costmap(self, message):
+        info = message.info
+        x, y = info.origin.position.x, info.origin.position.y
+        self.costmap_bounds = (
+            x, y, x + info.width * info.resolution, y + info.height * info.resolution,
+        )
+
+    def _costmap_covers(self, x, y):
+        if self.costmap_bounds is None:
+            return False
+        xmin, ymin, xmax, ymax = self.costmap_bounds
+        return xmin < x < xmax and ymin < y < ymax
 
     def _wait_for(self, condition, step, timeout, description):
         deadline = time.monotonic() + timeout
@@ -177,7 +209,7 @@ class Nav2Navigator(YoubotNavigator):
                 if future is None:
                     future = self.lifecycle.call_async(GetState.Request())
                 elif future.done():
-                    if future.result().current_state.id == State.PRIMARY_STATE_ACTIVE:
+                    if future.result().current_state.id == State.PRIMARY_STATE_ACTIVE and self.map.evidence.size:
                         self.ready = True
                         return
                     future = None
@@ -187,6 +219,14 @@ class Nav2Navigator(YoubotNavigator):
     def navigate(self, goal_pose, step):
         """Возвращает False при отказе планирования или движения со стороны Nav2."""
         x, y, yaw = goal_pose
+        if not all(math.isfinite(value) for value in goal_pose):
+            raise ValueError(f'Некорректная цель Nav2: {goal_pose}')
+        if self.map.cover((x, y), (x, y)):
+            self.map_pub.publish(self.map.message(sim_stamp(self.robot.getTime())))
+        self._wait_for(
+            lambda: self._costmap_covers(x, y) and self._costmap_covers(*self.get_pose()[:2]),
+            step, 10.0, f'Глобальная карта Nav2 не покрывает цель {goal_pose}',
+        )
         goal = NavigateToPose.Goal()
         goal.pose.header.frame_id = 'map'
         goal.pose.pose.position.x = x

@@ -48,7 +48,7 @@ TexturedBackgroundLight {
 }
 
 # --- ОСНОВНАЯ АРЕНА (10 x 8 м) ---
-DEF NAV_ARENA RectangleArena {
+RectangleArena {
   floorSize 10 8
   floorTileSize 1 1
   wallHeight 0.8
@@ -414,7 +414,7 @@ DEF YOUBOT Youbot {
     }
     # Лидар для обхода препятствий и ориентации в пространстве
     Lidar {
-      translation 0.2 0 0.08
+      translation 0.32 0 0.13
       name "lidar"
       horizontalResolution 360
       fieldOfView 6.28318

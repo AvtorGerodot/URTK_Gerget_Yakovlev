@@ -1,94 +1,111 @@
-"""Карта занятости по неподвижной геометрии учебной сцены Webots."""
+"""Накопительная карта занятости из сканов лидара с известной позой."""
 
+from array import array
 import math
 
 import numpy as np
 from nav_msgs.msg import OccupancyGrid
 
 
-RESOLUTION = 0.025
-STATIC_BOXES = (
-    'ROOM_WALL_LEFT', 'ROOM_WALL_RIGHT', 'PICKUP_TABLE',
-    'DELIVERY_TABLE_1', 'DELIVERY_TABLE_2', 'DELIVERY_TABLE_3',
-    'OBSTACLE_1', 'OBSTACLE_4', 'OBSTACLE_5', 'OBSTACLE_6',
-)
-STATIC_CYLINDERS = ('OBSTACLE_2', 'OBSTACLE_3')
+RESOLUTION = 0.05
+MAP_MARGIN = 1.0
+MAX_MAPPING_RANGE = 6.0
+OCCUPIED_EVIDENCE = 4
 
 
-def scene_node(robot, name):
-    node = robot.getFromDef(name)
-    if node is None:
-        raise RuntimeError(f'Для навигации нужен узел {name} в сцене Webots')
-    return node
+class LidarMap:
+    def __init__(self):
+        self.origin = np.zeros(2, dtype=int)
+        self.evidence = np.zeros((0, 0), dtype=np.int8)
 
+    def cover(self, lower, upper):
+        """Расширяет карту вокруг наблюдений или цели, сохраняя старые клетки."""
+        size = np.array(self.evidence.shape[::-1])
+        lower = np.floor((np.asarray(lower) - MAP_MARGIN) / RESOLUTION).astype(int)
+        upper = np.ceil((np.asarray(upper) + MAP_MARGIN) / RESOLUTION).astype(int)
+        if self.evidence.size:
+            lower = np.minimum(lower, self.origin)
+            upper = np.maximum(upper, self.origin + size)
+            if np.array_equal(lower, self.origin) and np.array_equal(upper - lower, size):
+                return False
 
-def build_map(robot):
-    arena = scene_node(robot, 'NAV_ARENA')
-    size_x, size_y = arena.getField('floorSize').getSFVec2f()
-    width, height = math.ceil(size_x / RESOLUTION), math.ceil(size_y / RESOLUTION)
-    origin_x, origin_y = -size_x / 2, -size_y / 2
-    x = origin_x + (np.arange(width)[None, :] + 0.5) * RESOLUTION
-    y = origin_y + (np.arange(height)[:, None] + 0.5) * RESOLUTION
-    occupied = np.zeros((height, width), dtype=bool)
-    occupied[[0, -1], :] = True
-    occupied[:, [0, -1]] = True
+        # Растём блоками по метру, чтобы Nav2 не перестраивал сетку на каждом скане.
+        cells_per_meter = round(1.0 / RESOLUTION)
+        lower = lower // cells_per_meter * cells_per_meter
+        upper = -(-upper // cells_per_meter) * cells_per_meter
+        updated = np.zeros(tuple((upper - lower)[::-1]), dtype=np.int8)
+        if self.evidence.size:
+            x, y = self.origin - lower
+            width, height = size
+            updated[y:y + height, x:x + width] = self.evidence
+        self.evidence = updated
+        self.origin = lower
+        return True
 
-    # Половина диагонали ячейки сохраняет тонкие границы при растеризации.
-    padding = RESOLUTION / math.sqrt(2)
-    for name in STATIC_BOXES:
-        node = scene_node(robot, name)
-        size = node.getField('size')
-        if size is None:
-            box = node.getField('boundingObject').getSFNode()
-            size = box.getField('size')
-        sx, sy, _ = size.getSFVec3f()
-        px, py, _ = node.getPosition()
-        orientation = node.getOrientation()
-        cos_yaw, sin_yaw = orientation[0], orientation[3]
-        dx, dy = x - px, y - py
-        local_x = cos_yaw * dx + sin_yaw * dy
-        local_y = -sin_yaw * dx + cos_yaw * dy
-        occupied |= (abs(local_x) <= sx / 2 + padding) & (abs(local_y) <= sy / 2 + padding)
+    def observe(self, scan, pose, lidar_x):
+        x, y, yaw = pose
+        source = np.array([x + lidar_x * math.cos(yaw), y + lidar_x * math.sin(yaw)])
+        ranges = np.asarray(scan.ranges)
+        limit = min(scan.range_max, MAX_MAPPING_RANGE)
+        # Webots также выдаёт inf для отражений ближе минимальной дальности.
+        valid = np.isfinite(ranges) & (ranges >= scan.range_min)
+        if not np.any(valid):
+            return False
 
-    for name in STATIC_CYLINDERS:
-        node = scene_node(robot, name)
-        cylinder = node.getField('boundingObject').getSFNode()
-        radius = cylinder.getField('radius').getSFFloat()
-        px, py, _ = node.getPosition()
-        occupied |= (x - px) ** 2 + (y - py) ** 2 <= (radius + padding) ** 2
+        distances = np.minimum(ranges[valid], limit)
+        hits = ranges[valid] < limit
+        angles = yaw + scan.angle_min + np.flatnonzero(valid) * scan.angle_increment
+        directions = np.column_stack((np.cos(angles), np.sin(angles)))
+        endpoints = source + distances[:, None] * directions
+        self.cover(np.minimum(source, endpoints.min(axis=0)), np.maximum(source, endpoints.max(axis=0)))
 
-    grid = OccupancyGrid()
-    grid.header.frame_id = 'map'
-    grid.info.resolution = RESOLUTION
-    grid.info.width = width
-    grid.info.height = height
-    grid.info.origin.position.x = origin_x
-    grid.info.origin.position.y = origin_y
-    grid.info.origin.orientation.w = 1.0
-    grid.data = (occupied.astype(np.int8) * 100).ravel().tolist()
-    return grid
+        # Клетки между лидаром и отражением свободны. За отражением сведений нет.
+        samples = np.arange(0.0, limit, RESOLUTION / 2)
+        rays = source + directions[:, None, :] * samples[None, :, None]
+        free = self._indices(rays[samples < distances[:, None] - hits[:, None] * (RESOLUTION / 2)])
+        occupied = np.unique(self._indices(endpoints[hits]))
+        free = np.setdiff1d(free, occupied)
+        evidence = self.evidence.ravel()
+        evidence[free] = np.maximum(evidence[free] - 2, -6)
+        # Однократный дальний блик не закрепляем на карте. Локальная
+        # карта стоимости Nav2 получает исходные сканы без этой задержки.
+        evidence[occupied] = np.minimum(evidence[occupied] + 3, 10)
+        return True
 
+    def _indices(self, points):
+        columns, rows = (np.floor(points / RESOLUTION).astype(int) - self.origin).T
+        return rows * self.evidence.shape[1] + columns
 
-def delivery_parking_y(grid, x, y):
-    """Выбирает ближайшую свободную парковку вдоль передней кромки стола."""
-    radius = 0.38  # радиус глобальной карты с запасом на дискретизацию
-    info = grid.info
-    cells = np.asarray(grid.data).reshape(info.height, info.width)
-    origin = info.origin.position
-    c0 = math.floor((x - radius - origin.x) / RESOLUTION)
-    c1 = math.floor((x + radius - origin.x) / RESOLUTION)
-    dx = origin.x + (np.arange(c0, c1 + 1)[None, :] + 0.5) * RESOLUTION - x
+    def message(self, stamp):
+        grid = OccupancyGrid()
+        grid.header.frame_id = 'map'
+        grid.header.stamp = stamp
+        grid.info.resolution = RESOLUTION
+        grid.info.height, grid.info.width = self.evidence.shape
+        grid.info.origin.position.x, grid.info.origin.position.y = map(float, self.origin * RESOLUTION)
+        grid.info.origin.orientation.w = 1.0
+        cells = np.full(self.evidence.shape, -1, dtype=np.int8)
+        cells[self.evidence < 0] = 0
+        cells[self.evidence >= OCCUPIED_EVIDENCE] = 100
+        grid.data = array('b', cells.tobytes())
+        return grid
 
-    # Остаёмся вдоль столешницы шириной 0.60 м с запасом до боковой кромки.
-    for offset in sorted(range(-8, 9), key=abs):
-        candidate = y + offset * RESOLUTION
-        r0 = math.floor((candidate - radius - origin.y) / RESOLUTION)
-        r1 = math.floor((candidate + radius - origin.y) / RESOLUTION)
-        if not (0 <= r0 <= r1 < info.height and 0 <= c0 <= c1 < info.width):
-            continue
-        dy = origin.y + (np.arange(r0, r1 + 1)[:, None] + 0.5) * RESOLUTION - candidate
-        disk = dx * dx + dy * dy <= radius * radius
-        if not np.any(cells[r0:r1 + 1, c0:c1 + 1][disk]):
-            return candidate
+    def delivery_parking_y(self, x, y):
+        """Выбирает парковку по уже измеренным препятствиям вдоль кромки стола."""
+        radius = 0.39  # радиус глобальной карты с запасом на дискретизацию
+        # Столешница шириной 0.60 м. Сохраняем запас до боковой кромки.
+        for offset in sorted(range(-5, 6), key=abs):
+            candidate = y + offset * RESOLUTION
+            if self._clearance(x, candidate, radius):
+                return candidate
+        raise RuntimeError(f'Нет свободной парковки около ({x:.2f}, {y:.2f})')
 
-    raise RuntimeError(f'Нет свободной позы перед столом доставки около ({x:.2f}, {y:.2f})')
+    def _clearance(self, x, y, radius):
+        point = np.array([x, y])
+        size = np.array(self.evidence.shape[::-1])
+        c0, r0 = np.clip(np.floor((point - radius) / RESOLUTION).astype(int) - self.origin, 0, size)
+        c1, r1 = np.clip(np.ceil((point + radius) / RESOLUTION).astype(int) - self.origin, 0, size)
+        rows, columns = np.nonzero(self.evidence[r0:r1, c0:c1] >= OCCUPIED_EVIDENCE)
+        dx = (self.origin[0] + c0 + columns + 0.5) * RESOLUTION - x
+        dy = (self.origin[1] + r0 + rows + 0.5) * RESOLUTION - y
+        return np.all(dx * dx + dy * dy > radius * radius)
