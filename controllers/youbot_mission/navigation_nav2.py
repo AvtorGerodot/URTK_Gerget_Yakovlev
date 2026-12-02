@@ -25,7 +25,7 @@ from navigation_map import LidarMap
 
 
 # Положение лидара в bodySlot мира Webots.
-LIDAR_X, LIDAR_Z = 0.32, 0.13
+LIDAR_X, LIDAR_Z = -0.228, 0.14
 SCAN_PERIOD = 0.064
 MAP_PERIOD = 0.192
 STARTUP_TIMEOUT = 30.0

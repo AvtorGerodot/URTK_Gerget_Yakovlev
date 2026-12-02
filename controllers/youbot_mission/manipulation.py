@@ -11,8 +11,7 @@ SHOULDER_HEIGHT = 0.147
 LINKS = (0.155, 0.135, 0.202)
 TOOL_PITCH = -1.975
 STOWED = (0.0, 0.1, -0.75, 0.65, 0.0)
-TRAY_CENTER = np.array([-0.14, 0.12, 0.115])
-SCAN_CENTER = np.array([0.49, 0.0, 0.285])
+TRAY_CENTER = np.array([-0.14, 0.12, 0.0985])
 TRANSFER_HEIGHT = 0.30
 TRANSFER_RADIUS = 0.34
 CONTACT_HEIGHT = 0.027
@@ -183,11 +182,9 @@ class BoxHandler:
         return after[2] - before[2]
 
     def present(self):
+        # Камера движется вместе со схватом. Поднимаем коробку,
+        # чтобы считать верхнюю грань вдали от соседних коробок.
         self.turn_above_base(0.0)
-        self.line(SCAN_CENTER + [0, 0, self.tool_offset])
-        correction = SCAN_CENTER - self.box_position(self.held)
-        if np.linalg.norm(correction) > 0.004:
-            self.line(tool_position(self.joints()) + correction)
 
     def prepare_place(self, target):
         contact = target + [0, 0, self.tool_offset + 0.003]
