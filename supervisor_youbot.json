@@ -1,20 +1,26 @@
 {
- "initial": 13,
+ "initial": 14,
  "uncontrollable": [
   "a_at_target",
   "a_at_tray",
+  "a_cleared",
   "a_on_tray",
   "a_presented",
   "a_reached",
+  "a_returned",
   "a_stowed",
+  "a_unreachable",
   "b_arrive",
   "b_block",
   "g_loaded",
+  "g_miss",
   "g_ok",
   "g_on_tray",
   "g_placed",
+  "g_returned",
   "mission_failed",
-  "v_qr_ok"
+  "v_qr_ok",
+  "v_unread"
  ],
  "unobservable": [],
  "states": [
@@ -97,7 +103,7 @@
    ],
    "marked": false,
    "next": {
-    "b_go_home": 29,
+    "b_go_home": 40,
     "mission_failed": 11
    },
    "enabled_controllable": [
@@ -240,12 +246,27 @@
     "H",
     "S",
     "Open",
+    "Skipped",
+    "Skipped"
+   ],
+   "marked": true,
+   "next": {
+    "mission_failed": 11
+   },
+   "enabled_controllable": []
+  },
+  {
+   "id": 14,
+   "plant": [
+    "H",
+    "S",
+    "Open",
     "Waiting",
     "OnPickupTable"
    ],
    "marked": false,
    "next": {
-    "b_go_table": 30,
+    "b_go_table": 42,
     "mission_failed": 11
    },
    "enabled_controllable": [
@@ -253,7 +274,7 @@
    ]
   },
   {
-   "id": 14,
+   "id": 15,
    "plant": [
     "T",
     "Camera",
@@ -263,7 +284,7 @@
    ],
    "marked": false,
    "next": {
-    "a_to_tray": 16,
+    "a_to_tray": 19,
     "mission_failed": 11
    },
    "enabled_controllable": [
@@ -271,7 +292,7 @@
    ]
   },
   {
-   "id": 15,
+   "id": 16,
    "plant": [
     "T",
     "Camera",
@@ -282,12 +303,47 @@
    "marked": false,
    "next": {
     "mission_failed": 11,
-    "v_qr_ok": 14
+    "v_qr_ok": 15,
+    "v_unread": 17
    },
    "enabled_controllable": []
   },
   {
-   "id": 16,
+   "id": 17,
+   "plant": [
+    "T",
+    "Camera",
+    "Held",
+    "Unread",
+    "InGripper"
+   ],
+   "marked": false,
+   "next": {
+    "a_return": 29,
+    "mission_failed": 11
+   },
+   "enabled_controllable": [
+    "a_return"
+   ]
+  },
+  {
+   "id": 18,
+   "plant": [
+    "T",
+    "Clearing",
+    "Opening",
+    "Waiting",
+    "OnPickupTable"
+   ],
+   "marked": false,
+   "next": {
+    "a_cleared": 32,
+    "mission_failed": 11
+   },
+   "enabled_controllable": []
+  },
+  {
+   "id": 19,
    "plant": [
     "T",
     "Loading",
@@ -297,13 +353,31 @@
    ],
    "marked": false,
    "next": {
-    "a_on_tray": 25,
+    "a_on_tray": 36,
     "mission_failed": 11
    },
    "enabled_controllable": []
   },
   {
-   "id": 17,
+   "id": 20,
+   "plant": [
+    "T",
+    "Miss",
+    "Miss",
+    "Waiting",
+    "OnPickupTable"
+   ],
+   "marked": false,
+   "next": {
+    "a_clear": 18,
+    "mission_failed": 11
+   },
+   "enabled_controllable": [
+    "a_clear"
+   ]
+  },
+  {
+   "id": 21,
    "plant": [
     "T",
     "Pickup",
@@ -313,13 +387,32 @@
    ],
    "marked": false,
    "next": {
-    "g_ok": 18,
+    "g_miss": 20,
+    "g_ok": 23,
     "mission_failed": 11
    },
    "enabled_controllable": []
   },
   {
-   "id": 18,
+   "id": 22,
+   "plant": [
+    "T",
+    "Pickup",
+    "Held",
+    "Unread",
+    "InGripper"
+   ],
+   "marked": false,
+   "next": {
+    "g_return": 26,
+    "mission_failed": 11
+   },
+   "enabled_controllable": [
+    "g_return"
+   ]
+  },
+  {
+   "id": 23,
    "plant": [
     "T",
     "Pickup",
@@ -329,7 +422,7 @@
    ],
    "marked": false,
    "next": {
-    "a_present": 20,
+    "a_present": 27,
     "mission_failed": 11
    },
    "enabled_controllable": [
@@ -337,7 +430,25 @@
    ]
   },
   {
-   "id": 19,
+   "id": 24,
+   "plant": [
+    "T",
+    "Pickup",
+    "Open",
+    "Unread",
+    "OnPickupTable"
+   ],
+   "marked": false,
+   "next": {
+    "a_stow": 35,
+    "mission_failed": 11
+   },
+   "enabled_controllable": [
+    "a_stow"
+   ]
+  },
+  {
+   "id": 25,
    "plant": [
     "T",
     "Pickup",
@@ -347,7 +458,7 @@
    ],
    "marked": false,
    "next": {
-    "g_close": 17,
+    "g_close": 21,
     "mission_failed": 11
    },
    "enabled_controllable": [
@@ -355,7 +466,23 @@
    ]
   },
   {
-   "id": 20,
+   "id": 26,
+   "plant": [
+    "T",
+    "Pickup",
+    "Returning",
+    "Unread",
+    "InGripper"
+   ],
+   "marked": false,
+   "next": {
+    "g_returned": 24,
+    "mission_failed": 11
+   },
+   "enabled_controllable": []
+  },
+  {
+   "id": 27,
    "plant": [
     "T",
     "Presenting",
@@ -365,13 +492,13 @@
    ],
    "marked": false,
    "next": {
-    "a_presented": 15,
+    "a_presented": 16,
     "mission_failed": 11
    },
    "enabled_controllable": []
   },
   {
-   "id": 21,
+   "id": 28,
    "plant": [
     "T",
     "Reaching",
@@ -381,13 +508,30 @@
    ],
    "marked": false,
    "next": {
-    "a_reached": 19,
+    "a_reached": 25,
+    "a_unreachable": 20,
     "mission_failed": 11
    },
    "enabled_controllable": []
   },
   {
-   "id": 22,
+   "id": 29,
+   "plant": [
+    "T",
+    "Returning",
+    "Held",
+    "Unread",
+    "InGripper"
+   ],
+   "marked": false,
+   "next": {
+    "a_returned": 22,
+    "mission_failed": 11
+   },
+   "enabled_controllable": []
+  },
+  {
+   "id": 30,
    "plant": [
     "T",
     "S",
@@ -397,7 +541,7 @@
    ],
    "marked": false,
    "next": {
-    "b_go_deliver": 28,
+    "b_go_deliver": 39,
     "mission_failed": 11
    },
    "enabled_controllable": [
@@ -405,7 +549,25 @@
    ]
   },
   {
-   "id": 23,
+   "id": 31,
+   "plant": [
+    "T",
+    "S",
+    "Open",
+    "Unread",
+    "OnPickupTable"
+   ],
+   "marked": false,
+   "next": {
+    "b_skip": 41,
+    "mission_failed": 11
+   },
+   "enabled_controllable": [
+    "b_skip"
+   ]
+  },
+  {
+   "id": 32,
    "plant": [
     "T",
     "S",
@@ -415,7 +577,25 @@
    ],
    "marked": false,
    "next": {
-    "a_reach": 21,
+    "b_skip": 41,
+    "mission_failed": 11
+   },
+   "enabled_controllable": [
+    "b_skip"
+   ]
+  },
+  {
+   "id": 33,
+   "plant": [
+    "T",
+    "S",
+    "Open",
+    "Waiting",
+    "OnPickupTable"
+   ],
+   "marked": false,
+   "next": {
+    "a_reach": 28,
     "mission_failed": 11
    },
    "enabled_controllable": [
@@ -423,7 +603,7 @@
    ]
   },
   {
-   "id": 24,
+   "id": 34,
    "plant": [
     "T",
     "Stowing",
@@ -433,13 +613,29 @@
    ],
    "marked": false,
    "next": {
-    "a_stowed": 22,
+    "a_stowed": 30,
     "mission_failed": 11
    },
    "enabled_controllable": []
   },
   {
-   "id": 25,
+   "id": 35,
+   "plant": [
+    "T",
+    "Stowing",
+    "Open",
+    "Unread",
+    "OnPickupTable"
+   ],
+   "marked": false,
+   "next": {
+    "a_stowed": 31,
+    "mission_failed": 11
+   },
+   "enabled_controllable": []
+  },
+  {
+   "id": 36,
    "plant": [
     "T",
     "Tray",
@@ -449,7 +645,7 @@
    ],
    "marked": false,
    "next": {
-    "g_release_tray": 27,
+    "g_release_tray": 38,
     "mission_failed": 11
    },
    "enabled_controllable": [
@@ -457,7 +653,7 @@
    ]
   },
   {
-   "id": 26,
+   "id": 37,
    "plant": [
     "T",
     "Tray",
@@ -467,7 +663,7 @@
    ],
    "marked": false,
    "next": {
-    "a_stow": 24,
+    "a_stow": 34,
     "mission_failed": 11
    },
    "enabled_controllable": [
@@ -475,7 +671,7 @@
    ]
   },
   {
-   "id": 27,
+   "id": 38,
    "plant": [
     "T",
     "Tray",
@@ -485,13 +681,13 @@
    ],
    "marked": false,
    "next": {
-    "g_on_tray": 26,
+    "g_on_tray": 37,
     "mission_failed": 11
    },
    "enabled_controllable": []
   },
   {
-   "id": 28,
+   "id": 39,
    "plant": [
     "mD",
     "S",
@@ -502,13 +698,13 @@
    "marked": false,
    "next": {
     "b_arrive": 5,
-    "b_block": 31,
+    "b_block": 43,
     "mission_failed": 11
    },
    "enabled_controllable": []
   },
   {
-   "id": 29,
+   "id": 40,
    "plant": [
     "mH",
     "S",
@@ -519,13 +715,30 @@
    "marked": false,
    "next": {
     "b_arrive": 12,
-    "b_block": 32,
+    "b_block": 44,
     "mission_failed": 11
    },
    "enabled_controllable": []
   },
   {
-   "id": 30,
+   "id": 41,
+   "plant": [
+    "mH",
+    "S",
+    "Open",
+    "Skipped",
+    "Skipped"
+   ],
+   "marked": false,
+   "next": {
+    "b_arrive": 13,
+    "b_block": 45,
+    "mission_failed": 11
+   },
+   "enabled_controllable": []
+  },
+  {
+   "id": 42,
    "plant": [
     "mT",
     "S",
@@ -535,14 +748,14 @@
    ],
    "marked": false,
    "next": {
-    "b_arrive": 23,
-    "b_block": 33,
+    "b_arrive": 33,
+    "b_block": 46,
     "mission_failed": 11
    },
    "enabled_controllable": []
   },
   {
-   "id": 31,
+   "id": 43,
    "plant": [
     "sD",
     "S",
@@ -552,7 +765,7 @@
    ],
    "marked": false,
    "next": {
-    "b_replan": 28,
+    "b_replan": 39,
     "mission_failed": 11
    },
    "enabled_controllable": [
@@ -560,7 +773,7 @@
    ]
   },
   {
-   "id": 32,
+   "id": 44,
    "plant": [
     "sH",
     "S",
@@ -570,7 +783,7 @@
    ],
    "marked": false,
    "next": {
-    "b_replan": 29,
+    "b_replan": 40,
     "mission_failed": 11
    },
    "enabled_controllable": [
@@ -578,7 +791,25 @@
    ]
   },
   {
-   "id": 33,
+   "id": 45,
+   "plant": [
+    "sH",
+    "S",
+    "Open",
+    "Skipped",
+    "Skipped"
+   ],
+   "marked": false,
+   "next": {
+    "b_replan": 41,
+    "mission_failed": 11
+   },
+   "enabled_controllable": [
+    "b_replan"
+   ]
+  },
+  {
+   "id": 46,
    "plant": [
     "sT",
     "S",
@@ -588,11 +819,13 @@
    ],
    "marked": false,
    "next": {
-    "b_replan": 30,
+    "b_replan": 42,
+    "b_skip": 41,
     "mission_failed": 11
    },
    "enabled_controllable": [
-    "b_replan"
+    "b_replan",
+    "b_skip"
    ]
   }
  ]

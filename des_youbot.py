@@ -106,7 +106,7 @@ def trace_to(g, target_set):
                 x, e = prev[x]
                 path.append(e)
             return list(reversed(path))
-        for (y, e), z in sorted(g.f.items()):
+        for (y, e), z in sorted(g.f.items(), key=str):
             if y == x and z not in prev:
                 prev[z] = (x, e)
                 q.append(z)
@@ -149,6 +149,7 @@ UC = {
     'b_arrive', 'b_block', 'a_reached', 'a_presented', 'a_on_tray',
     'a_at_tray', 'a_at_target', 'a_stowed', 'g_ok', 'g_on_tray',
     'g_loaded', 'g_placed', 'v_qr_ok', 'mission_failed',
+    'g_miss', 'a_unreachable', 'a_cleared', 'v_unread', 'a_returned', 'g_returned',
 }
 UO = set()
 CYCLE = (
@@ -173,6 +174,7 @@ def automaton(name, initial, marked, edges):
 def plant_components():
     base = automaton('Base', 'H', ['H'], [
         ('H', 'b_go_table', 'mT'), ('T', 'b_go_deliver', 'mD'), ('D', 'b_go_home', 'mH'),
+        ('T', 'b_skip', 'mH'), ('sT', 'b_skip', 'mH'),
         *[(f'm{pose}', 'b_arrive', pose) for pose in 'TDH'],
         *[(f'm{pose}', 'b_block', f's{pose}') for pose in 'TDH'],
         *[(f's{pose}', 'b_replan', f'm{pose}') for pose in 'TDH'],
@@ -185,17 +187,28 @@ def plant_components():
         ('Tray', 'a_to_target', 'Unloading'), ('Unloading', 'a_at_target', 'Drop'),
         ('Tray', 'a_stow', 'Stowing'), ('Drop', 'a_stow', 'Stowing'),
         ('Stowing', 'a_stowed', 'S'),
+        ('Reaching', 'a_unreachable', 'Miss'), ('Pickup', 'g_miss', 'Miss'),
+        ('Miss', 'a_clear', 'Clearing'), ('Clearing', 'a_cleared', 'S'),
+        ('Camera', 'a_return', 'Returning'), ('Returning', 'a_returned', 'Pickup'),
+        ('Pickup', 'a_stow', 'Stowing'),
     ])
     grip = automaton('Grip', 'Open', ['Open'], [
+        ('Closing', 'g_miss', 'Miss'), ('Open', 'a_unreachable', 'Miss'),
+        ('Miss', 'a_clear', 'Opening'), ('Opening', 'a_cleared', 'Open'),
+        ('Held', 'g_return', 'Returning'), ('Returning', 'g_returned', 'Open'),
         ('Open', 'g_close', 'Closing'), ('Closing', 'g_ok', 'Held'),
         ('Held', 'g_release_tray', 'ReleasingTray'), ('ReleasingTray', 'g_on_tray', 'Open'),
         ('Open', 'g_reload', 'Reloading'), ('Reloading', 'g_loaded', 'Held'),
         ('Held', 'g_put', 'ReleasingTable'), ('ReleasingTable', 'g_placed', 'Open'),
     ])
-    vision = automaton('VisionQR', 'Waiting', ['Decoded'], [
+    vision = automaton('VisionQR', 'Waiting', ['Decoded', 'Skipped'], [
+        ('Presented', 'v_unread', 'Unread'),
+        ('Waiting', 'b_skip', 'Skipped'), ('Unread', 'b_skip', 'Skipped'),
         ('Waiting', 'a_presented', 'Presented'), ('Presented', 'v_qr_ok', 'Decoded'),
     ])
-    box = automaton('Object', 'OnPickupTable', ['Delivered'], [
+    box = automaton('Object', 'OnPickupTable', ['Delivered', 'Skipped'], [
+        ('InGripper', 'g_returned', 'OnPickupTable'),
+        ('OnPickupTable', 'b_skip', 'Skipped'),
         ('OnPickupTable', 'g_ok', 'InGripper'),
         ('InGripper', 'g_on_tray', 'OnTray'),
         ('OnTray', 'g_loaded', 'InGripperAgain'),
@@ -211,7 +224,21 @@ def spec_sequence():
         if event == 'b_arrive':
             stopped = f'stopped_{step}'
             edges.extend([(step, 'b_block', stopped), (stopped, 'b_replan', step)])
-    return automaton('Mission', 0, [len(CYCLE)], edges)
+    # Возврат без доставки имеет собственную метку. Штатный путь сохраняется.
+    edges.extend([
+        (3, 'a_unreachable', 'miss'), (5, 'g_miss', 'miss'),
+        ('miss', 'a_clear', 'clearing'), ('clearing', 'a_cleared', 'empty'),
+        (8, 'v_unread', 'unread'), ('unread', 'a_return', 'returning'),
+        ('returning', 'a_returned', 'above_table'),
+        ('above_table', 'g_return', 'releasing'),
+        ('releasing', 'g_returned', 'returned'),
+        ('returned', 'a_stow', 'folding'), ('folding', 'a_stowed', 'empty'),
+        ('empty', 'b_skip', 'going_back'), ('stopped_1', 'b_skip', 'going_back'),
+        ('going_back', 'b_block', 'blocked_back'),
+        ('blocked_back', 'b_replan', 'going_back'),
+        ('going_back', 'b_arrive', 'skipped'),
+    ])
+    return automaton('Mission', 0, [len(CYCLE), 'skipped'], edges)
 
 
 def restrict(h, hs):
@@ -229,7 +256,7 @@ def export_supervisor(sup, path):
         'states': []
     }
     for x in states:
-        tr = {e: idx[y] for (z, e), y in sorted(sup.f.items()) if z == x}
+        tr = {e: idx[y] for (z, e), y in sorted(sup.f.items(), key=str) if z == x}
         table['states'].append({
             'id': idx[x],
             'plant': list(x[0]),

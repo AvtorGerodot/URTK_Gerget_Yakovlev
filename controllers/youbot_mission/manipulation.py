@@ -23,6 +23,14 @@ class ManipulationError(RuntimeError):
     pass
 
 
+class Unreachable(ManipulationError):
+    """Кинематическое ограничение при подходе."""
+
+
+class GripLoss(ManipulationError):
+    """Не подтверждён контакт с грузом или его подъём."""
+
+
 def tool_position(joints):
     yaw, shoulder, elbow, wrist, _ = joints
     pitch = np.cumsum([shoulder, elbow, wrist])
@@ -42,7 +50,7 @@ def inverse_kinematics(point):
     vertical = z - SHOULDER_HEIGHT - tool * math.cos(TOOL_PITCH)
     cosine = (radial ** 2 + vertical ** 2 - l1 ** 2 - l2 ** 2) / (2 * l1 * l2)
     if not -1 <= cosine <= 1:
-        raise ManipulationError(f'Точка вне рабочей зоны руки {point.round(3)}')
+        raise Unreachable(f'Точка вне рабочей зоны руки {point.round(3)}')
     elbow = -math.acos(cosine)
     shoulder = math.atan2(-radial, vertical) - math.atan2(l2 * math.sin(elbow), l1 + l2 * cosine)
     return np.array([yaw, shoulder, elbow, TOOL_PITCH - shoulder - elbow, 0.0])
@@ -76,7 +84,7 @@ class BoxHandler:
 
     def set_arm(self, target):
         if np.any(target < self.lower) or np.any(target > self.upper):
-            raise ManipulationError(f'Поза превышает пределы суставов {np.round(target, 3)}')
+            raise Unreachable(f'Поза превышает пределы суставов {np.round(target, 3)}')
         for motor, value in zip(self.arm, target):
             motor.setPosition(float(value))
 
@@ -151,9 +159,26 @@ class BoxHandler:
     def reach(self, box):
         contact = self.box_position(box) + [0, 0, CONTACT_HEIGHT]
         above = contact + [0, 0, LIFT_CLEARANCE]
+        # Недостижимую коробку обнаруживаем до движения к краю стола.
+        for point in (above, contact):
+            angles = inverse_kinematics(point)
+            if np.any(angles < self.lower) or np.any(angles > self.upper):
+                raise Unreachable(f'Поза захвата вне пределов суставов: {angles.round(3)}')
         self.move_joints(inverse_kinematics(self.polar(self.azimuth(contact))))
         self.line(above)
         self.line(contact, speed=0.032)
+
+    def clear_pickup(self):
+        # Вызывается только после проверки опоры на столе загрузки.
+        self.held = None
+        self.tool_offset = None
+        self.open()
+        if not all(sensor.getValue() >= 0.024 for sensor in self.finger_sensors):
+            raise ManipulationError('Схват не раскрылся после промаха')
+        tool = tool_position(self.joints())
+        if tool[2] < TRANSFER_HEIGHT:
+            self.line(tool + [0, 0, LIFT_CLEARANCE])
+        self.stow()
 
     def check_grasp(self):
         if self.held is None:
@@ -161,7 +186,7 @@ class BoxHandler:
         fingers = [sensor.getValue() for sensor in self.finger_sensors]
         separation = self.box_position(self.held) - tool_position(self.joints())
         if sum(fingers) < 2 * GRIP_POSITION - 0.002 or np.linalg.norm(separation) > 0.060:
-            raise ManipulationError(
+            raise GripLoss(
                 f'Схват потерял коробку: пальцы {np.round(fingers, 3)}, '
                 f'смещение {separation.round(3)}, суставы {self.joints().round(3)}'
             )
@@ -177,7 +202,7 @@ class BoxHandler:
         self.line(tool + [0, 0, LIFT_CLEARANCE])
         after = self.box_position(box)
         if after[2] - before[2] < LIFT_CLEARANCE - 0.015:
-            raise ManipulationError('Коробка не поднялась вместе со схватом')
+            raise GripLoss('Коробка не поднялась вместе со схватом')
         self.tool_offset = tool_position(self.joints())[2] - after[2]
         return after[2] - before[2]
 
