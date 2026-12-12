@@ -1,105 +1,174 @@
 Panels:
   - Class: rviz_common/Displays
+    Help Height: 138
     Name: Displays
+    Property Tree Widget:
+      Expanded: ~
+      Splitter Ratio: 0.5
+    Tree Height: 356
 Visualization Manager:
   Class: ""
   Displays:
-    - Class: rviz_default_plugins/Map
-      Name: Карта
-      Enabled: true
-      Alpha: 1
+    - Alpha: 1
+      Class: rviz_default_plugins/Map
       Color Scheme: map
       Draw Behind: true
+      Enabled: true
+      Name: Карта
       Topic:
-        Value: /map
-        History Policy: Keep Last
         Depth: 1
-        Reliability Policy: Reliable
         Durability Policy: Transient Local
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /map
+      Update Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /map_updates
       Use Timestamp: false
       Value: true
-    - Class: rviz_default_plugins/LaserScan
-      Name: Лидар
-      Enabled: true
-      Color Transformer: FlatColor
+    - Alpha: 0.75
+      Autocompute Intensity Bounds: true
+      Autocompute Value Bounds:
+        Max Value: 10
+        Min Value: -10
+        Value: true
+      Axis: Z
+      Channel Name: intensity
+      Class: rviz_default_plugins/LaserScan
       Color: 205; 76; 61
-      Alpha: 0.75
+      Color Transformer: FlatColor
       Decay Time: 0
-      Style: Points
-      Size (Pixels): 3
-      Topic:
-        Value: /scan
-        History Policy: Keep Last
-        Depth: 5
-        Reliability Policy: Best Effort
-        Durability Policy: Volatile
-      Use Fixed Frame: true
-      Value: true
-    - Class: rviz_default_plugins/Path
-      Name: План Nav2
       Enabled: true
-      Alpha: 1
-      Color: 0; 142; 97
+      Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Max Intensity: 4096
+      Min Color: 0; 0; 0
+      Min Intensity: 0
+      Name: Лидар
+      Position Transformer: XYZ
+      Selectable: true
+      Size (Pixels): 3
+      Size (m): 0.009999999776482582
+      Style: Points
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /scan
+      Use Fixed Frame: true
+      Use rainbow: true
+      Value: true
+    - Alpha: 1
       Buffer Length: 1
+      Class: rviz_default_plugins/Path
+      Color: 0; 142; 97
+      Enabled: true
+      Head Diameter: 0.30000001192092896
+      Head Length: 0.20000000298023224
+      Length: 0.30000001192092896
       Line Style: Billboards
-      Line Width: 0.055
+      Line Width: 0.054999999701976776
+      Name: План Nav2
       Offset:
         X: 0
         Y: 0
-        Z: 0.025
+        Z: 0.02500000037252903
+      Pose Color: 255; 85; 255
       Pose Style: None
+      Radius: 0.029999999329447746
+      Shaft Diameter: 0.10000000149011612
+      Shaft Length: 0.10000000149011612
       Topic:
-        Value: /plan
-        History Policy: Keep Last
         Depth: 5
-        Reliability Policy: Reliable
         Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /plan
       Value: true
-    - Class: rviz_default_plugins/Odometry
-      Name: Пройденный путь
+    - Angle Tolerance: 6.300000190734863
+      Class: rviz_default_plugins/Odometry
+      Covariance:
+        Orientation:
+          Alpha: 0.5
+          Color: 255; 255; 127
+          Color Style: Unique
+          Frame: Local
+          Offset: 1
+          Scale: 1
+          Value: true
+        Position:
+          Alpha: 0.30000001192092896
+          Color: 204; 51; 204
+          Scale: 1
+          Value: true
+        Value: false
       Enabled: true
       Keep: 1000
-      Position Tolerance: 0.10
-      Angle Tolerance: 6.3
-      Covariance:
-        Value: false
+      Name: Пройденный путь
+      Position Tolerance: 0.10000000149011612
       Shape:
-        Value: Arrow
         Alpha: 1
+        Axes Length: 1
+        Axes Radius: 0.10000000149011612
         Color: 63; 95; 209
-        Shaft Length: 0.035
-        Shaft Radius: 0.021
-        Head Length: 0.020
-        Head Radius: 0.024
+        Head Length: 0.019999999552965164
+        Head Radius: 0.024000000208616257
+        Shaft Length: 0.03500000014901161
+        Shaft Radius: 0.020999999716877937
+        Value: Arrow
       Topic:
-        Value: /odom
-        History Policy: Keep Last
         Depth: 10
-        Reliability Policy: Reliable
         Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /odom
       Value: true
-    - Class: rviz_default_plugins/Odometry
-      Name: Поза youBot
+    - Angle Tolerance: 0.029999999329447746
+      Class: rviz_default_plugins/Odometry
+      Covariance:
+        Orientation:
+          Alpha: 0.5
+          Color: 255; 255; 127
+          Color Style: Unique
+          Frame: Local
+          Offset: 1
+          Scale: 1
+          Value: true
+        Position:
+          Alpha: 0.30000001192092896
+          Color: 204; 51; 204
+          Scale: 1
+          Value: true
+        Value: false
       Enabled: true
       Keep: 1
-      Position Tolerance: 0.01
-      Angle Tolerance: 0.03
-      Covariance:
-        Value: false
+      Name: Поза youBot
+      Position Tolerance: 0.009999999776482582
       Shape:
-        Value: Arrow
         Alpha: 1
+        Axes Length: 1
+        Axes Radius: 0.10000000149011612
         Color: 237; 141; 31
-        Shaft Length: 0.24
-        Shaft Radius: 0.035
-        Head Length: 0.12
-        Head Radius: 0.075
+        Head Length: 0.11999999731779099
+        Head Radius: 0.07500000298023224
+        Shaft Length: 0.23999999463558197
+        Shaft Radius: 0.03500000014901161
+        Value: Arrow
       Topic:
-        Value: /odom
-        History Policy: Keep Last
         Depth: 10
-        Reliability Policy: Reliable
         Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /odom
       Value: true
   Enabled: true
   Global Options:
@@ -111,17 +180,26 @@ Visualization Manager:
     - Class: rviz_default_plugins/MoveCamera
     - Class: rviz_default_plugins/FocusCamera
     - Class: rviz_default_plugins/Measure
+      Line color: 128; 128; 0
   Transformation:
     Current:
       Class: rviz_default_plugins/TF
   Value: true
   Views:
     Current:
-      Class: rviz_default_plugins/TopDownOrtho
-      Name: Current View
-      Target Frame: <Fixed Frame>
       Angle: 0
-      Scale: 65
+      Class: rviz_default_plugins/TopDownOrtho
+      Enable Stereo Rendering:
+        Stereo Eye Separation: 0.05999999865889549
+        Stereo Focal Distance: 1
+        Swap Stereo Eyes: false
+        Value: false
+      Invert Z Axis: false
+      Name: Current View
+      Near Clip Distance: 0.009999999776482582
+      Scale: 118.35275268554688
+      Target Frame: <Fixed Frame>
+      Value: TopDownOrtho (rviz_default_plugins)
       X: 0
       Y: 0
     Saved: ~
@@ -129,4 +207,9 @@ Window Geometry:
   Displays:
     collapsed: false
   Height: 760
+  Hide Left Dock: false
+  Hide Right Dock: false
+  QMainWindow State: 000000ff00000000fd0000000100000000000001f70000025cfc0200000001fb000000100044006900730070006c006100790073010000006e0000025c0000018200ffffff0000027b0000025c00000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
   Width: 1150
+  X: 784
+  Y: 132
